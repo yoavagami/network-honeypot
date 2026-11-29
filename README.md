@@ -8,7 +8,7 @@ infrastructure fully isolated from anything a compromise of the public surface c
 
 ## Start here
 
-| Training data: what's in S3, how to download it, every column | [`infrastructure/dataset/README.md`](infrastructure/dataset/README.md); design in [`docs/DATASET.md`](docs/DATASET.md) |
+- [`infrastructure/dataset/README.md`](infrastructure/dataset/README.md) — the training data: what's in S3, how to download it, every column (design: [`docs/DATASET.md`](docs/DATASET.md)).
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — the phased end plan; what's built, what's stubbed, what's next.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design, network topology, technology decisions.
 - [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) — who we expect, what we defend against, adversarial Q&A.
