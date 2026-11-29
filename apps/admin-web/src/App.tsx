@@ -22,6 +22,7 @@ import { SearchPage } from "./pages/SearchPage.js";
 import { EventDetailPage } from "./pages/EventDetailPage.js";
 import { AccessLogPage } from "./pages/AccessLogPage.js";
 import { MerchantsPage, MerchantTrafficPage, MerchantTrafficVisitPage, MerchantTrafficOrderPage } from "./pages/MerchantsAdmin.js";
+import { TrainingDataPage } from "./pages/TrainingDataPage.js";
 import {
   MerchantAuthProvider, RequireMerchant, MerchantLayout, MerchantLoginPage, MerchantInvitePage, MerchantOverviewPage, MerchantLivePage,
   MerchantVisitsPage, MerchantVisitPage, MerchantOrdersPage, MerchantOrderPage, MerchantIntegrationPage, MerchantSettingsPage,
@@ -107,6 +108,7 @@ function AdminApp() {
           <Route path="events/:id" element={<EventDetailPage />} />
           <Route path="merchants" element={<MerchantsPage />} />
           <Route path="merchant-traffic" element={<MerchantTrafficPage />} />
+          <Route path="training-data" element={<TrainingDataPage />} />
           <Route path="merchant-traffic/visits/:id" element={<MerchantTrafficVisitPage />} />
           <Route path="merchant-traffic/orders/:id" element={<MerchantTrafficOrderPage />} />
           <Route

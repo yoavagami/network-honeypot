@@ -50,6 +50,9 @@ export const config = {
   // Merchant platform (apps/merchant-api internal API). Unset: the Merchants pages say it is off.
   merchantInternalUrl: (process.env.MERCHANT_INTERNAL_URL || "").replace(/\/+$/, ""),
   merchantInternalToken: process.env.MERCHANT_INTERNAL_TOKEN || "",
+  /** Nightly training-dataset snapshots (infrastructure/dataset), mounted read-only. */
+  datasetsDir: process.env.DATASETS_DIR || "/datasets",
+  datasetBucket: process.env.DATASET_BUCKET || "",
   sessionIdleTimeoutMs: Number(process.env.ADMIN_SESSION_IDLE_MS ?? 30 * 60 * 1000),
   sessionAbsoluteTimeoutMs: Number(process.env.ADMIN_SESSION_ABSOLUTE_MS ?? 12 * 60 * 60 * 1000),
 } as const;

@@ -187,3 +187,8 @@ tr.row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 
 /* Test runs panel: the run whose visits are shown below */
 tr.selected td { background: color-mix(in srgb, var(--accent, #c78a1d) 14%, transparent); }
+
+/* Long lists: a table that scrolls inside its panel with the header kept visible, and a "Load more" footer. */
+.scroll-table { max-height: 460px; overflow-y: auto; }
+.scroll-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-elevated); }
+.load-more { display: flex; justify-content: center; padding: 0.75rem 0 0.25rem; }

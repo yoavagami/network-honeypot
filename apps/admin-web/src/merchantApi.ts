@@ -56,7 +56,7 @@ export interface TestRun {
   visits: number; last_seen: string | null; detected_agents: string[]; drivers: string[]; buckets: string[]; proven: number; max_probability: number | null;
   orders: number; decisions: string[]; outcomes: string[]; amount: number | null; coverage: number | null;
 }
-export interface TestRunsList { enabled: boolean; can_create?: boolean; agents: string[]; runs: TestRun[] }
+export interface TestRunsList { enabled: boolean; can_create?: boolean; agents: string[]; runs: TestRun[]; next_before?: string | null }
 export interface TestRunInput { kind: "agent" | "human"; agent?: string; agent_mode?: string; start_url: string; scenario?: string; notes?: string; ttl_days?: number }
 
 export interface StatusCheck { id: string; status: "pass" | "fail" | "pending" | "not_applicable"; detail: string; checked_at: string }
@@ -86,12 +86,12 @@ export const adminMerchants = {
   setStatus: (id: string, status: "approved" | "suspended") => request<{ ok: true }>(`/api/merchants/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   invite: (id: string, email?: string, role = "owner") => request<{ invite_url: string; invite_email: string }>(`/api/merchants/${id}/invite`, { method: "POST", body: JSON.stringify({ email: email || undefined, role }) }),
   overview: (p: { merchant_id?: string; mode: Mode; days?: number }) => request<Overview>(`/api/merchant-data/overview${qs(p)}`),
-  visits: (p: { merchant_id?: string; mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string }) => request<{ visits: VisitRow[] }>(`/api/merchant-data/visits${qs(p)}`),
+  visits: (p: { merchant_id?: string; mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; before?: string; limit?: number }) => request<{ visits: VisitRow[] }>(`/api/merchant-data/visits${qs(p)}`),
   visit: (id: string, mode: Mode) => request<AgentVisitDetail>(`/api/merchant-data/visits/${id}${qs({ mode })}`),
   orders: (p: { merchant_id?: string; mode: Mode; decision?: string }) => request<{ orders: OrderRow[] }>(`/api/merchant-data/orders${qs(p)}`),
   order: (id: string, mode: Mode) => request<OrderDetail>(`/api/merchant-data/orders/${id}${qs({ mode })}`),
   setOutcome: (id: string, mode: Mode, outcome: string, note?: string) => request<{ ok: true }>(`/api/merchant-data/orders/${id}/outcome${qs({ mode })}`, { method: "POST", body: JSON.stringify({ outcome, note: note || undefined }) }),
-  testRuns: (merchant_id?: string) => request<TestRunsList>(`/api/merchant-data/lab-runs${qs({ merchant_id })}`),
+  testRuns: (merchant_id?: string, before?: string) => request<TestRunsList>(`/api/merchant-data/lab-runs${qs({ merchant_id, before, limit: 25 })}`),
   createTestRun: (merchantId: string, input: TestRunInput) => request<{ run: TestRun; link: string }>(`/api/merchants/${merchantId}/lab-runs`, { method: "POST", body: JSON.stringify(input) }),
   closeTestRun: (label: string) => request<{ run: TestRun }>(`/api/merchant-lab-runs/${encodeURIComponent(label)}/close`, { method: "POST", body: "{}" }),
 };
@@ -144,8 +144,8 @@ export const merchant = {
   invite: (token: string) => mreq<{ company: string; email: string; role: string; expires_at: string }>(`/m/api/invites/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, name: string, password: string) => mreq<{ ok: true }>(`/m/api/invites/${encodeURIComponent(token)}/accept`, { method: "POST", body: JSON.stringify({ name, password, accept_terms: true }) }),
   overview: (mode: Mode, days = 7) => mreq<Overview>(`/m/api/overview${qs({ mode, days })}`),
-  visits: (p: { mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string }) => mreq<{ visits: VisitRow[] }>(`/m/api/visits${qs(p)}`),
-  testRuns: () => mreq<TestRunsList>("/m/api/lab-runs"),
+  visits: (p: { mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; before?: string; limit?: number }) => mreq<{ visits: VisitRow[] }>(`/m/api/visits${qs(p)}`),
+  testRuns: (before?: string) => mreq<TestRunsList>(`/m/api/lab-runs${qs({ before, limit: 25 })}`),
   createTestRun: (input: TestRunInput) => mreq<{ run: TestRun; link: string }>("/m/api/lab-runs", { method: "POST", body: JSON.stringify(input) }),
   closeTestRun: (label: string) => mreq<{ run: TestRun }>(`/m/api/lab-runs/${encodeURIComponent(label)}/close`, { method: "POST", body: "{}" }),
   visit: (id: string, mode: Mode) => mreq<AgentVisitDetail>(`/m/api/visits/${id}${qs({ mode })}`),

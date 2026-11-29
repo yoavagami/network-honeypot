@@ -115,6 +115,12 @@ services:
       MERCHANT_INTERNAL_URL: http://merchant-api:8095
       MERCHANT_INTERNAL_TOKEN: ${MERCHANT_INTERNAL_TOKEN:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATASETS_DIR: /datasets
+      DATASET_BUCKET: ${DATASET_BUCKET:-}
+    # Training-dataset snapshots written nightly by infrastructure/dataset/export-cron.sh to ~/datasets
+    # (the repo is ~/network-honeypot on the server). Read-only: the dashboard only lists and downloads.
+    volumes:
+      - ../datasets:/datasets:ro
     depends_on:
       postgres:
         condition: service_healthy
