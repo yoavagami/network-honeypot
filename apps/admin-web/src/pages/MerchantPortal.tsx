@@ -7,6 +7,9 @@ import { VisitDetailBody } from "../components/VisitDetail.js";
 import { ChecklistView, fmtTime, ModeToggle, OrdersTable, OverviewPanels, VisitsTable, MerchantVisitHeader, BUCKET_OPTIONS } from "../components/MerchantViews.js";
 import { OrderDetailView } from "./MerchantsAdmin.js";
 import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
+import { moreLabel, usePaged } from "../hooks/usePaged.js";
+
+const VISITS_PAGE = 50;
 
 /**
  * The merchant portal (/m/*): a merchant's own dashboard. Signs in against merchant-api, which
@@ -218,17 +221,18 @@ export function MerchantVisitsPage() {
   useEffect(() => { merchant.domains().then((d) => setHosts(d.domains.map((x) => x.host))).catch(() => {}); }, []);
   const canCreate = me?.user.role === "owner" || me?.user.role === "developer";
   const source = useMemo<TestRunsSource>(() => ({
-    list: () => merchant.testRuns(),
+    list: (before) => merchant.testRuns(before),
     create: canCreate ? (input) => merchant.createTestRun(input) : undefined,
     close: canCreate ? (label) => merchant.closeTestRun(label) : undefined,
     hosts,
   }), [canCreate, hosts]);
-  const { data, error } = useLoad<{ visits: VisitRow[] }>(
-    () => merchant.visits({ mode, driver: driver || undefined, agents: agentsOnly ? "1" : undefined, bucket: bucket || undefined, lab: testOnly ? "1" : undefined, run: run ?? undefined }),
-    [mode, driver, agentsOnly, bucket, testOnly, run],
+  const paged = usePaged<VisitRow>(
+    (before) => merchant.visits({ mode, driver: driver || undefined, agents: agentsOnly ? "1" : undefined, bucket: bucket || undefined, lab: testOnly ? "1" : undefined, run: run ?? undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
+    (v) => v.last_at, VISITS_PAGE, [mode, driver, agentsOnly, bucket, testOnly, run],
   );
+  const error = paged.error;
   // Own test-run labels only (merchant-api strips uHoney's); shown in the table's run column.
-  const visits = data?.visits.map((v) => ({ ...v, lab_label: v.test_run ?? null, lab_verified: true }));
+  const visits = paged.rows?.map((v) => ({ ...v, lab_label: v.test_run ?? null, lab_verified: true }));
   return (
     <div>
       <TestRunsPanel source={source} selected={run ?? undefined} onPick={setRun}
@@ -243,7 +247,10 @@ export function MerchantVisitsPage() {
         <label className="small"><input type="checkbox" checked={testOnly} onChange={(e) => setTestOnly(e.target.checked)} /> Test runs only</label>
       </div>
       {error && <div className="banner warn">{error}</div>}
-      <div className="panel">{visits ? <VisitsTable visits={visits} base="/m" mode={mode} showLab /> : !error && <p className="muted">Loading…</p>}</div>
+      <div className="panel">
+        {visits ? <VisitsTable visits={visits} base="/m" mode={mode} showLab /> : !error && <p className="muted">Loading…</p>}
+        {visits && paged.hasMore && <div className="load-more"><button type="button" onClick={paged.loadMore} disabled={paged.loading}>{moreLabel(visits.length, paged.loading)}</button></div>}
+      </div>
     </div>
   );
 }

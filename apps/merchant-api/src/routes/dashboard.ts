@@ -18,7 +18,7 @@ import { enqueueEvent } from "../webhooks/enqueue.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { RateLimiter } from "../ratelimit.js";
 import { merchantFeedbackView, outcomeInput, setOrderOutcome } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, listLabRuns, LAB_RUN_AGENTS } from "../labRuns.js";
+import { closeLabRun, createLabRun, labRunInput, listLabRuns, nextBefore, LAB_RUN_AGENTS } from "../labRuns.js";
 import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
 
 declare module "fastify" {
@@ -216,8 +216,10 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
 
   app.get("/m/api/lab-runs", async (request, reply) => {
     const s = session(request);
-    const runs = await withMerchant(deps.app, s.merchantId, (tx) => listLabRuns(tx, s.merchantId, config.labLinkSecret ?? "", { withLinks: atLeast(s.role, "developer") }));
-    return reply.send({ enabled: Boolean(config.labLinkSecret), can_create: atLeast(s.role, "developer"), agents: LAB_RUN_AGENTS, runs });
+    const q = request.query as Record<string, string>;
+    const limit = Math.min(Math.max(Number(q.limit) || 25, 1), 100);
+    const runs = await withMerchant(deps.app, s.merchantId, (tx) => listLabRuns(tx, s.merchantId, config.labLinkSecret ?? "", { withLinks: atLeast(s.role, "developer"), limit, before: q.before }));
+    return reply.send({ enabled: Boolean(config.labLinkSecret), can_create: atLeast(s.role, "developer"), agents: LAB_RUN_AGENTS, runs, next_before: nextBefore(runs, limit) });
   });
 
   app.post("/m/api/lab-runs", async (request, reply) => {

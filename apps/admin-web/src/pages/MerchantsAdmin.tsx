@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
 import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
+import { moreLabel, usePaged } from "../hooks/usePaged.js";
+
+const VISITS_PAGE = 50;
 import { markSiteAlertsSeen, siteAlertsSeenAt } from "../components/SiteAlertBadge.js";
 import type { AgentVisitDetail } from "../api.js";
 import { VisitDetailBody } from "../components/VisitDetail.js";
@@ -207,12 +210,12 @@ export function MerchantTrafficPage() {
   }, [merchantId]);
   // Test runs: every merchant's; with one merchant selected, uHoney can create a run on its behalf.
   const testRuns = useMemo<TestRunsSource>(() => ({
-    list: () => adminMerchants.testRuns(merchantId || undefined),
+    list: (before) => adminMerchants.testRuns(merchantId || undefined, before),
     create: merchantId ? (input) => adminMerchants.createTestRun(merchantId, input) : undefined,
     close: (label) => adminMerchants.closeTestRun(label),
     hosts,
   }), [merchantId, hosts]);
-  const [data, setData] = useState<{ overview: Overview; visits: VisitRow[]; orders: OrderRow[] } | null>(null);
+  const [data, setData] = useState<{ overview: Overview; orders: OrderRow[] } | null>(null);
   const [tab, setTab] = useState<"visits" | "orders">("visits");
   const [error, setError] = useState<string | null>(null);
   const set = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p); };
@@ -221,10 +224,15 @@ export function MerchantTrafficPage() {
   useEffect(() => {
     setData(null); setError(null);
     const p = { merchant_id: merchantId || undefined, mode };
-    Promise.all([adminMerchants.overview(p), adminMerchants.visits({ ...p, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined }), adminMerchants.orders(p)])
-      .then(([overview, v, o]) => setData({ overview, visits: v.visits, orders: o.orders }))
+    Promise.all([adminMerchants.overview(p), adminMerchants.orders(p)])
+      .then(([overview, o]) => setData({ overview, orders: o.orders }))
       .catch((e) => setError(errText(e)));
-  }, [merchantId, mode, bucket, labOnly, run]);
+  }, [merchantId, mode]);
+  // Visits page by page (there can be hundreds): newest first, "Load more" for older.
+  const visits = usePaged<VisitRow>(
+    (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
+    (v) => v.last_at, VISITS_PAGE, [merchantId, mode, bucket, labOnly, run],
+  );
 
   return (
     <div>
@@ -250,7 +258,12 @@ export function MerchantTrafficPage() {
         </div>
         <div className="panel">
           {tab === "visits"
-            ? <VisitsTable visits={data.visits} base="/merchant-traffic" showMerchant={!merchantId} showLab mode={mode} />
+            ? (visits.rows
+              ? <>
+                  <VisitsTable visits={visits.rows} base="/merchant-traffic" showMerchant={!merchantId} showLab mode={mode} />
+                  {visits.hasMore && <div className="load-more"><button type="button" onClick={visits.loadMore} disabled={visits.loading}>{moreLabel(visits.rows.length, visits.loading)}</button></div>}
+                </>
+              : visits.error ? <div className="banner warn">{visits.error}</div> : <p className="muted">Loading…</p>)
             : <OrdersTable orders={data.orders} base="/merchant-traffic" showMerchant={!merchantId} mode={mode} />}
         </div>
       </>}

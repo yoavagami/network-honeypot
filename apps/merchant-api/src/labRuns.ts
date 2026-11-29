@@ -92,8 +92,9 @@ export async function closeLabRun(tx: MerchantTx, merchantId: string | null, lab
  * label coverage (of every event in the run's sessions, how many carried the label — anything under
  * 100% means part of the run was not labelled, e.g. the agent lost the link).
  */
-export async function listLabRuns(tx: MerchantTx, merchantId: string | null, secret: string, opts: { limit?: number; withLinks?: boolean } = {}) {
-  const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+export async function listLabRuns(tx: MerchantTx, merchantId: string | null, secret: string, opts: { limit?: number; before?: string; withLinks?: boolean } = {}) {
+  const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200);
+  const before = opts.before && !Number.isNaN(Date.parse(opts.before)) ? new Date(opts.before) : null;
   const rows = await tx`
     SELECT r.*, m.company,
            coalesce(vs.visits, 0) AS visits, vs.last_seen, coalesce(vs.detected_agents, '{}') AS detected_agents,
@@ -126,17 +127,21 @@ export async function listLabRuns(tx: MerchantTx, merchantId: string | null, sec
       WHERE e.merchant_id = r.merchant_id AND e.created_at >= r.created_at
         AND e.session_id IN (SELECT v.session_id FROM merchant_visits v WHERE v.merchant_id = r.merchant_id AND v.lab_label = r.label AND v.lab_verified)
     ) cv ON true
-    WHERE true ${merchantId ? tx`AND r.merchant_id = ${merchantId}` : tx``}
+    WHERE true ${merchantId ? tx`AND r.merchant_id = ${merchantId}` : tx``} ${before ? tx`AND r.created_at < ${before}` : tx``}
     ORDER BY r.created_at DESC
     LIMIT ${limit}`;
   const now = Date.now();
-  return rows.map((r: any) => ({
+  return (rows as any[]).map((r: any) => ({
     ...r,
     status: r.closed_at ? "closed" : new Date(r.expires_at).getTime() <= now ? "expired" : "open",
     coverage: r.events_total ? r.events_labeled / r.events_total : null,
     link: opts.withLinks !== false && secret && !r.closed_at && new Date(r.expires_at).getTime() > now ? labRunLink(r, secret) : null,
   }));
 }
+
+/** Next-page cursor: the oldest run's created_at, when the page was full. */
+export const nextBefore = (runs: Array<{ created_at: Date | string }>, limit: number) =>
+  runs.length >= limit && runs.length ? new Date(runs[runs.length - 1]!.created_at).toISOString() : null;
 
 /** What actually happened in a run, reported by whoever ran it (the Manager's purchase matrix). */
 export const labRunResultInput = z.object({

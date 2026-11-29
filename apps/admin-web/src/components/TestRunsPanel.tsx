@@ -40,7 +40,8 @@ function Coverage({ c }: { c: number | null }) {
 }
 
 export interface TestRunsSource {
-  list: () => Promise<TestRunsList>;
+  /** One page of runs, newest first; `before` = the next_before cursor of the previous page. */
+  list: (before?: string) => Promise<TestRunsList>;
   /** Absent: this viewer can't create runs (an analyst, or "All merchants" in the admin view). */
   create?: (input: TestRunInput) => Promise<{ run: TestRun; link: string }>;
   close?: (label: string) => Promise<unknown>;
@@ -52,6 +53,9 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
   source: TestRunsSource; showMerchant?: boolean; selected?: string; onPick?: (label: string | null) => void; createHint?: string;
 }) {
   const [data, setData] = useState<TestRunsList | null>(null);
+  const [runs, setRuns] = useState<TestRun[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<"agent" | "human">("agent");
   const [agent, setAgent] = useState("claude_in_chrome");
@@ -64,7 +68,13 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
   const [created, setCreated] = useState<{ run: TestRun; link: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const load = () => source.list().then((d) => { setData(d); setError(null); }).catch((e) => setError(String(e.message ?? e)));
+  const load = (before?: string) => {
+    if (before) setLoadingMore(true);
+    return source.list(before)
+      .then((d) => { setData(d); setRuns((prev) => (before ? [...prev, ...d.runs] : d.runs)); setNext(d.next_before ?? null); setError(null); })
+      .catch((e) => setError(String(e.message ?? e)))
+      .finally(() => setLoadingMore(false));
+  };
   useEffect(() => { void load(); }, [source]);
   useEffect(() => { if (!source.hosts.includes(host)) setHost(source.hosts.find((h) => h.startsWith("test.")) ?? source.hosts[0] ?? ""); }, [source.hosts.join(",")]);
 
@@ -147,6 +157,7 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
           </div>
         </div>
       )}
+      <div className="scroll-table">
       <table>
         <thead>
           <tr>
@@ -156,7 +167,7 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
           </tr>
         </thead>
         <tbody>
-          {data?.runs.map((r) => (
+          {runs.map((r) => (
             <tr key={r.label} className={selected === r.label ? "selected" : ""} onClick={() => onPick?.(selected === r.label ? null : r.label)} title={onPick ? "Show this run's visits below" : undefined}>
               {showMerchant && <td>{r.company}</td>}
               <td>
@@ -186,11 +197,17 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
               </td>
             </tr>
           ))}
-          {data && data.runs.length === 0 && (
+          {data && runs.length === 0 && (
             <tr><td colSpan={showMerchant ? 10 : 9} className="muted">No test runs yet.</td></tr>
           )}
         </tbody>
       </table>
+      </div>
+      {next && (
+        <div className="load-more">
+          <button type="button" onClick={() => void load(next)} disabled={loadingMore}>{loadingMore ? "Loading…" : `Load more runs (showing ${runs.length})`}</button>
+        </div>
+      )}
     </div>
   );
 }

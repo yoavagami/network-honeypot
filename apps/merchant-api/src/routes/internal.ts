@@ -8,7 +8,7 @@ import { randomString } from "../ids.js";
 import { overview, listVisits, listOrders, getOrder, type Scope } from "../queries.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, labRunResultInput, listLabRuns, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
+import { closeLabRun, createLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
  * Internal admin API — only for admin-api, never routed by nginx. admin-api authenticates the
@@ -248,8 +248,10 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
   app.get("/internal/merchant-lab-runs", async (request, reply) => {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
-    const runs = await tx((t) => listLabRuns(t, s.merchantId, deps.config.labLinkSecret ?? "", { limit: Number((request.query as any).limit) || 200 }));
-    return reply.send({ enabled: Boolean(deps.config.labLinkSecret), agents: LAB_RUN_AGENTS, runs });
+    const q = request.query as Record<string, string>;
+    const limit = Math.min(Math.max(Number(q.limit) || 25, 1), 200);
+    const runs = await tx((t) => listLabRuns(t, s.merchantId, deps.config.labLinkSecret ?? "", { limit, before: q.before }));
+    return reply.send({ enabled: Boolean(deps.config.labLinkSecret), agents: LAB_RUN_AGENTS, runs, next_before: nextBefore(runs, limit) });
   });
   app.post<{ Params: { id: string } }>("/internal/merchants/:id/lab-runs", async (request, reply) => {
     if (!MERCHANT_RE.test(request.params.id)) return notFound(reply);

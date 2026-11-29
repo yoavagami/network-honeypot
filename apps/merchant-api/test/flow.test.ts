@@ -502,6 +502,17 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     const [ev2] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE kind = 'assess' AND data->'order'->>'id' = 'ord_mrun_2'`;
     expect(ev2).toMatchObject({ lab_label: run.label, lab_verified: true });
 
+    // Paging: newest first, a cursor to the next page, no overlap.
+    const page1 = (await dash(A, "GET", "/m/api/lab-runs?limit=1")).json();
+    expect(page1.runs).toHaveLength(1);
+    expect(page1.next_before).toBeTruthy();
+    const page2 = (await dash(A, "GET", `/m/api/lab-runs?limit=1&before=${encodeURIComponent(page1.next_before)}`)).json();
+    expect(page2.runs).toHaveLength(1);
+    expect(page2.runs[0].label).not.toBe(page1.runs[0].label);
+    expect(new Date(page2.runs[0].created_at).getTime()).toBeLessThan(new Date(page1.runs[0].created_at).getTime());
+    const all = (await internal("GET", `/internal/merchant-lab-runs?merchant_id=${A.id}&limit=50`)).json();
+    expect(all.next_before).toBeNull();
+
     // Closing a run stops its link from labelling new visits.
     expect((await dash(A.analyst, "POST", `/m/api/lab-runs/${run.label}/close`)).statusCode).toBe(403);
     expect((await dash(A, "POST", `/m/api/lab-runs/${run.label}/close`)).statusCode).toBe(200);

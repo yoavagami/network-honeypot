@@ -18,6 +18,7 @@ import { registerAccessLogRoutes } from "./routes/accessLog.js";
 import { registerAgentRoutes } from "./routes/agents.js";
 import { registerLabRoutes, syncLabRunKinds } from "./routes/lab.js";
 import { registerMerchantRoutes } from "./routes/merchants.js";
+import { registerDatasetRoutes } from "./routes/datasets.js";
 
 async function main() {
   const app = Fastify({
@@ -44,6 +45,7 @@ async function main() {
   registerAgentRoutes(app);
   registerLabRoutes(app);
   registerMerchantRoutes(app);
+  registerDatasetRoutes(app);
   registerActorRoutes(app);
   registerDetectionRoutes(app);
   registerCanaryRoutes(app);
