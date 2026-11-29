@@ -18,6 +18,8 @@ import { enqueueEvent } from "../webhooks/enqueue.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { RateLimiter } from "../ratelimit.js";
 import { merchantFeedbackView, outcomeInput, setOrderOutcome } from "../outcomes.js";
+import { closeLabRun, createLabRun, labRunInput, listLabRuns, LAB_RUN_AGENTS } from "../labRuns.js";
+import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
 
 declare module "fastify" {
   interface FastifyRequest { merchantSession?: MerchantSession | null }
@@ -69,6 +71,11 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
   const scoped = <T>(r: FastifyRequest, fn: (tx: MerchantTx, scope: Scope) => Promise<T>) =>
     withMerchant(deps.app, session(r).merchantId, (tx) => fn(tx, { merchantId: session(r).merchantId, livemode: modeOf(r.query) }));
   const bad = (reply: FastifyReply, message: string) => reply.status(400).send({ error: { code: "invalid_request", message } });
+  // Lab labels: a merchant sees its own test runs (m.<merchant_id>.…, verified); uHoney's internal
+  // lab runs stay hidden.
+  const ownLabPrefix = (r: FastifyRequest) => `m.${session(r).merchantId}.`;
+  const merchantVisitView = (r: FastifyRequest, { lab_label, lab_verified, ...rest }: any) =>
+    ({ ...rest, test_run: lab_verified && typeof lab_label === "string" && lab_label.startsWith(ownLabPrefix(r)) ? lab_label : null });
 
   // ---------------------------------------------------------------- auth
 
@@ -164,9 +171,13 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
 
   app.get("/m/api/visits", async (request, reply) => {
     const q = request.query as Record<string, string>;
-    const visits = await scoped(request, (tx, s) => listVisits(tx, s, { driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined, before: q.before, limit: Number(q.limit) || 50 }));
-    // Lab labels are uHoney's internal testing; merchants don't see them.
-    return reply.send({ visits: visits.map(({ lab_label: _l, lab_verified: _v, ...rest }: any) => rest) });
+    const prefix = ownLabPrefix(request);
+    const labLabel = q.run && MERCHANT_LAB_LABEL_RE.test(q.run) && q.run.startsWith(prefix) ? q.run : undefined;
+    const visits = await scoped(request, (tx, s) => listVisits(tx, s, {
+      driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined,
+      labPrefix: q.lab === "1" ? prefix : undefined, labLabel, before: q.before, limit: Number(q.limit) || 50,
+    }));
+    return reply.send({ visits: visits.map((v: any) => merchantVisitView(request, v)) });
   });
 
   app.get<{ Params: { id: string } }>("/m/api/visits/:id", async (request, reply) => {
@@ -201,9 +212,43 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
     return reply.status(201).send({ ok: true });
   });
 
+  // ---------------------------------------------------------------- test runs (labRuns.ts)
+
+  app.get("/m/api/lab-runs", async (request, reply) => {
+    const s = session(request);
+    const runs = await withMerchant(deps.app, s.merchantId, (tx) => listLabRuns(tx, s.merchantId, config.labLinkSecret ?? "", { withLinks: atLeast(s.role, "developer") }));
+    return reply.send({ enabled: Boolean(config.labLinkSecret), can_create: atLeast(s.role, "developer"), agents: LAB_RUN_AGENTS, runs });
+  });
+
+  app.post("/m/api/lab-runs", async (request, reply) => {
+    if (!requireRole(request, reply, "developer")) return;
+    const body = labRunInput.safeParse(request.body);
+    if (!body.success) return bad(reply, body.error.issues[0]?.message ?? "Invalid test run.");
+    const s = session(request);
+    const out = await withMerchant(deps.app, s.merchantId, async (tx) => {
+      const r = await createLabRun(tx, s.merchantId, body.data, { kind: "merchant", name: `user:${s.email}` }, config.labLinkSecret ?? "");
+      if (r.ok) await audit(tx, s, "lab_run.created", { label: r.run.label, kind: r.run.kind, agent: r.run.agent });
+      return r;
+    });
+    if (!out.ok) return bad(reply, out.error);
+    return reply.status(201).send({ run: out.run, link: out.link });
+  });
+
+  app.post<{ Params: { label: string } }>("/m/api/lab-runs/:label/close", async (request, reply) => {
+    if (!requireRole(request, reply, "developer")) return;
+    const s = session(request);
+    const out = await withMerchant(deps.app, s.merchantId, async (tx) => {
+      const r = await closeLabRun(tx, s.merchantId, request.params.label);
+      if (r) await audit(tx, s, "lab_run.closed", { label: r.label });
+      return r;
+    });
+    if (!out) return reply.status(404).send({ error: { code: "not_found", message: "No such test run." } });
+    return reply.send({ run: out });
+  });
+
   app.get("/m/api/live", async (request, reply) => {
     return reply.send(await scoped(request, async (tx, s) => ({
-      visits: (await listVisits(tx, s, { activeSinceMs: 10 * 60_000, limit: 50 })).map(({ lab_label: _l, lab_verified: _v, ...rest }: any) => rest),
+      visits: (await listVisits(tx, s, { activeSinceMs: 10 * 60_000, limit: 50 })).map((v: any) => merchantVisitView(request, v)),
       pay_events: await recentPayEvents(tx, s, 30 * 60_000),
       at: new Date().toISOString(),
     })));

@@ -1,3 +1,4 @@
+import { parseLabValue } from "@honeypot/detection";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { assessRequest, feedbackRequest, ID_PATTERNS, type Policy } from "@honeypot/merchant-contract";
 import { withMerchant, type MerchantTx } from "@honeypot/merchant-db";
@@ -95,9 +96,20 @@ export function registerServerApi(app: FastifyInstance, deps: Deps) {
         return existing.response;
       }
       // A lab run's label comes from the tag's beacons; the assess event joins the same run.
-      const [lab] = tokenValid
+      let [lab] = tokenValid
         ? await tx<{ lab_label: string; lab_verified: boolean }[]>`SELECT lab_label, lab_verified FROM merchant_events WHERE merchant_id = ${key.merchantId} AND livemode = ${key.livemode} AND session_id = ${sessionId} AND lab_label IS NOT NULL ORDER BY created_at DESC LIMIT 1`
         : [];
+      // Fallback: the merchant's server forwards the tag's uhoney_lab cookie. Same rules as a beacon:
+      // signed, unexpired, this merchant's (or uHoney's) run, and a merchant run must still be open.
+      if (!lab?.lab_verified && body.lab) {
+        const parsed = parseLabValue(body.lab, deps.config.labLinkSecret, Date.now(), { merchantId: key.merchantId });
+        let verified = parsed?.verified ?? false;
+        if (parsed && verified && parsed.label.startsWith("m.")) {
+          const [open] = await tx`SELECT 1 FROM merchant_lab_runs WHERE label = ${parsed.label} AND closed_at IS NULL`;
+          verified = Boolean(open);
+        }
+        if (parsed && (verified || !lab)) lab = { lab_label: parsed.label, lab_verified: verified };
+      }
       const [ev] = await tx<{ event_id: string }[]>`
         INSERT INTO merchant_events (merchant_id, livemode, session_id, kind, path, ip, ip_hash, user_agent, accept_language, identity, data, lab_label, lab_verified)
         VALUES (${key.merchantId}, ${key.livemode}, ${sessionId}, 'assess', ${body.request.path?.split("?")[0]?.slice(0, 512) ?? null},

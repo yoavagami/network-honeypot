@@ -170,6 +170,8 @@ export const assessRequest = z.object({
   order: orderSchema,
   /** The intent this order should fulfil (an intent id, or your own reference). Optional. */
   intent_ref: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/).optional(),
+  /** Optional. The test-run link (the uhoney_lab cookie the tag sets), when the tag's beacons may not have arrived. */
+  lab: z.string().max(120).optional(),
   request: z.object({
     ip: ipString,
     user_agent: z.string().max(1024).nullable(),

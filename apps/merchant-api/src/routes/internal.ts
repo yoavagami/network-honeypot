@@ -8,6 +8,7 @@ import { randomString } from "../ids.js";
 import { overview, listVisits, listOrders, getOrder, type Scope } from "../queries.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
+import { closeLabRun, createLabRun, labRunInput, listLabRuns, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
  * Internal admin API — only for admin-api, never routed by nginx. admin-api authenticates the
@@ -206,7 +207,7 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const q = request.query as Record<string, string>;
-    return reply.send({ visits: await tx((t) => listVisits(t, s, { driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined, labOnly: q.lab === "1", before: q.before, limit: Number(q.limit) || 50 })) });
+    return reply.send({ visits: await tx((t) => listVisits(t, s, { driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined, labOnly: q.lab === "1", labLabel: q.run && /^[A-Za-z0-9._-]{1,64}$/.test(q.run) ? q.run : undefined, before: q.before, limit: Number(q.limit) || 50 })) });
   });
   app.get<{ Params: { id: string } }>("/internal/visits/:id", async (request, reply) => {
     const s = scopeOf(request);
@@ -240,6 +241,40 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
       return r;
     });
     return out ? reply.status(201).send({ ok: true }) : notFound(reply);
+  });
+
+  // Merchant test runs (labRuns.ts): every merchant's, or one merchant's; a uHoney admin can create
+  // one for a merchant (created_by_kind 'uhoney') and close any.
+  app.get("/internal/merchant-lab-runs", async (request, reply) => {
+    const s = scopeOf(request);
+    if (!s) return notFound(reply);
+    const runs = await tx((t) => listLabRuns(t, s.merchantId, deps.config.labLinkSecret ?? "", { limit: Number((request.query as any).limit) || 200 }));
+    return reply.send({ enabled: Boolean(deps.config.labLinkSecret), agents: LAB_RUN_AGENTS, runs });
+  });
+  app.post<{ Params: { id: string } }>("/internal/merchants/:id/lab-runs", async (request, reply) => {
+    if (!MERCHANT_RE.test(request.params.id)) return notFound(reply);
+    const body = labRunInput.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: { code: "invalid_request", message: body.error.issues[0]?.message ?? "Invalid test run." } });
+    const admin = adminName(request);
+    const out = await tx(async (t) => {
+      const [m] = await t`SELECT 1 FROM merchants WHERE merchant_id = ${request.params.id} AND status = 'approved'`;
+      if (!m) return null;
+      const r = await createLabRun(t, request.params.id, body.data, { kind: "uhoney", name: `admin:${admin}` }, deps.config.labLinkSecret ?? "");
+      if (r.ok) await auditRow(t, request.params.id, admin, "lab_run.created", { label: r.run.label, kind: r.run.kind, agent: r.run.agent });
+      return r;
+    });
+    if (!out) return notFound(reply);
+    if (!out.ok) return reply.status(400).send({ error: { code: "invalid_request", message: out.error } });
+    return reply.status(201).send({ run: out.run, link: out.link });
+  });
+  app.post<{ Params: { label: string } }>("/internal/merchant-lab-runs/:label/close", async (request, reply) => {
+    const admin = adminName(request);
+    const out = await tx(async (t) => {
+      const r = await closeLabRun(t, null, request.params.label);
+      if (r) await auditRow(t, r.merchant_id, admin, "lab_run.closed", { label: r.label });
+      return r;
+    });
+    return out ? reply.send({ run: out }) : notFound(reply);
   });
 
   // Lab run kinds (agent or human), from admin-api: orders from these runs get their known outcome.
