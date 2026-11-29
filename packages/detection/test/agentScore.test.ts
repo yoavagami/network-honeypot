@@ -43,6 +43,25 @@ describe("agent score", () => {
     expect(s).toMatchObject({ bucket: "not_ai_agent", type: "search_crawler", proven: true });
   });
 
+  it("proves Comet from its controlled-tab marker attribute (SDK 1.2.4 artifact)", () => {
+    const s = scoreVisit(visit({ client: { fingerprints: [{ ...humanFp, artifacts: [{ known: "perplexity-comet", attr: "data-perplexity-controlled-tab-indicator", id: "", tag: "DIV" }] }], behaviors: [] } }));
+    expect(s).toMatchObject({ bucket: "ai_agent", type: "in_browser_agent", agent: "perplexity-comet", proven: true });
+    expect(s.reasons[0]!.text).toContain("data-perplexity-controlled-tab-indicator");
+  });
+
+  it("proves Comet from the marker recorded among added elements by older page scripts", () => {
+    // Local Comet run 2026-11-29 (comet-i8db54): only two behaviour beacons arrived, each listing this element.
+    const foreign = { count: 1, items: [{ t: 7, id: "", cls: "", tag: "DIV", text: 0, attrs: ["data-perplexity-controlled-tab-indicator", "aria-hidden", "inert"], parent: "HTML", shadow: false }] };
+    const s = scoreVisit(visit({ client: { fingerprints: [humanFp], behaviors: [{ pl: "pv_a", clientT: 15039, foreign, behavior: { clickCount: 1 } }] } }));
+    expect(s).toMatchObject({ bucket: "ai_agent", agent: "perplexity-comet", proven: true });
+  });
+
+  it("doesn't treat ordinary data- attributes as agent markers", () => {
+    const foreign = { count: 1, items: [{ t: 7, id: "", cls: "", tag: "DIV", text: 0, attrs: ["data-testid", "aria-hidden"], parent: "BODY", shadow: false }] };
+    const s = scoreVisit(visit({ client: { fingerprints: [humanFp], behaviors: [{ pl: "pv_a", clientT: 100, foreign }] } }));
+    expect(s.proven).toBe(false);
+  });
+
   it("proves Comet from its DOM marker", () => {
     const s = scoreVisit(visit({ client: { fingerprints: [humanFp], behaviors: [{ artifacts: [{ known: "perplexity-comet", id: "pplx-agent-overlay-stop-button", tag: "DIV" }] }] } }));
     expect(s).toMatchObject({ bucket: "ai_agent", type: "in_browser_agent", agent: "perplexity-comet" });
