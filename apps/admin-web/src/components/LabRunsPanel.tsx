@@ -38,12 +38,21 @@ export function LabRunsPanel({ onPick }: { onPick: (label: string) => void }) {
   // Where the run happens: the honeypot (uhoney.shop) or a merchant site running the uHoney tag.
   const [site, setSite] = useState("");
   const [sites, setSites] = useState<Array<{ host: string; company: string }>>([]);
+  // Table filter by where the run's visits were seen: "" all, "merchants" any merchant site, or one merchant.
+  const [seenOn, setSeenOn] = useState("");
 
   const load = () => api.labRuns().then(setRuns).catch((e) => setError(String(e.message ?? e)));
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     adminMerchants.list("approved").then((r) => setSites(r.merchants.map((m) => ({ host: m.website.replace(/^https?:\/\//, "").replace(/\/.*$/, ""), company: m.company })))).catch(() => {});
   }, []);
+
+  const isMerchantSite = (site: string) => site !== "uhoney.shop";
+  const merchantSites = [...new Set((runs?.data ?? []).flatMap((r) => (r.sites ?? []).filter(isMerchantSite)))].sort();
+  const shown = (runs?.data ?? []).filter((r) =>
+    !seenOn ? true
+    : seenOn === "merchants" ? (r.sites ?? []).some(isMerchantSite)
+    : (r.sites ?? []).includes(seenOn.slice(2)));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,12 +113,20 @@ export function LabRunsPanel({ onPick }: { onPick: (label: string) => void }) {
           {site && <span className="muted small"> — open it on {site}; its visits appear under Traffic &amp; orders and in this table.</span>}
         </div>
       )}
+      <div className="toolbar" style={{ marginBottom: ".5rem" }}>
+        <select value={seenOn} onChange={(e) => setSeenOn(e.target.value)} aria-label="Seen on">
+          <option value="">All runs</option>
+          <option value="merchants">Merchant sites only</option>
+          {merchantSites.map((m) => <option key={m} value={`m:${m}`}>Merchant: {m}</option>)}
+        </select>
+        {runs && <span className="muted small">{shown.length} of {runs.data.length} runs</span>}
+      </div>
       <table>
         <thead>
           <tr><th>Label</th><th>Kind</th><th title="What you said this run is (typed when creating the link)">Agent / scenario</th><th title="Which agent the score named in this run's visits">Detected</th><th>Created</th><th>Expires</th><th>Visits</th><th title="Where this run's visits were seen">Seen on</th><th>Verdicts</th><th>Last seen</th></tr>
         </thead>
         <tbody>
-          {runs?.data.map((r) => (
+          {shown.map((r) => (
             <tr key={r.label} onClick={() => onPick(r.label)} title="Show this run's visits">
               <td className="mono">{r.label}</td>
               <td>{r.kind === "human" ? "human control" : "agent"}</td>
@@ -123,8 +140,11 @@ export function LabRunsPanel({ onPick }: { onPick: (label: string) => void }) {
               <td>{r.lastSeen ? new Date(r.lastSeen).toLocaleString() : "—"}</td>
             </tr>
           ))}
+          {runs && runs.data.length > 0 && shown.length === 0 && (
+            <tr><td colSpan={10} className="muted">No runs seen on {seenOn === "merchants" ? "merchant sites" : seenOn.slice(2)} yet. <button type="button" className="small" onClick={() => setSeenOn("")}>Show all runs</button></td></tr>
+          )}
           {runs && runs.data.length === 0 && (
-            <tr><td colSpan={9} className="muted">
+            <tr><td colSpan={10} className="muted">
               No signed runs yet. Visits opened with a typed <span className="mono">?lab=…</span> label still appear in the list below, marked
               <span className="check-pill unknown" style={{ margin: "0 4px" }}>claimed</span>— they aren't ground truth because anyone can type one.
               Create a signed link here and open it (through any proxy: only the query string matters) to record a signed run.
