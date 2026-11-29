@@ -1,4 +1,4 @@
-import { VISIT_GAP_MS, visitSummary, SCORER_VERSION, type Visit } from "@honeypot/detection";
+import { FEATURE_VERSION, VISIT_GAP_MS, visitEvidence, visitFeatures, visitSummary, SCORER_VERSION, type Visit } from "@honeypot/detection";
 import type { Assessment, Policy } from "@honeypot/merchant-contract";
 import type { MerchantSql, MerchantTx } from "@honeypot/merchant-db";
 import { visitIdFor } from "../ids.js";
@@ -72,6 +72,8 @@ export function visitRow(merchantId: string, livemode: boolean, sessionId: strin
     reached_pay: [...shopTypes].some((t) => PAY_TYPES.has(t)),
     lab_label: s.lab,
     lab_verified: s.labVerified,
+    features: visitFeatures(visitEvidence(v, now), verdict.score),
+    feature_version: FEATURE_VERSION,
   };
 }
 
@@ -88,13 +90,14 @@ export async function rescoreSession(tx: MerchantTx, d: DirtySession, now: Date)
     keep.push(row.visit_id);
     verdicts.set(row.visit_id, { verdict, row, visit: v });
     const [prev] = await tx<{ agent_checkout_notified: boolean }[]>`
-      INSERT INTO merchant_visits ${tx({ ...row, handover: row.handover ? tx.json(row.handover as any) : null, reasons: tx.json(row.reasons as any), summary: tx.json(row.summary as any) } as any)}
+      INSERT INTO merchant_visits ${tx({ ...row, handover: row.handover ? tx.json(row.handover as any) : null, reasons: tx.json(row.reasons as any), summary: tx.json(row.summary as any), features: tx.json(row.features as any) } as any)}
       ON CONFLICT (visit_id) DO UPDATE SET
         last_at = EXCLUDED.last_at, settled = EXCLUDED.settled, computed_at = EXCLUDED.computed_at, scorer_version = EXCLUDED.scorer_version,
         probability = EXCLUDED.probability, bucket = EXCLUDED.bucket, type = EXCLUDED.type, agent = EXCLUDED.agent, proven = EXCLUDED.proven,
         driver = EXCLUDED.driver, handover = EXCLUDED.handover, reasons = EXCLUDED.reasons, summary = EXCLUDED.summary,
         page_count = EXCLUDED.page_count, reached_checkout = EXCLUDED.reached_checkout, reached_pay = EXCLUDED.reached_pay,
-        lab_label = EXCLUDED.lab_label, lab_verified = EXCLUDED.lab_verified
+        lab_label = EXCLUDED.lab_label, lab_verified = EXCLUDED.lab_verified,
+        features = EXCLUDED.features, feature_version = EXCLUDED.feature_version
       RETURNING agent_checkout_notified`;
     // An agent-driven visit reached checkout: tell the merchant once (live feed / alerts).
     if (!prev?.agent_checkout_notified && row.reached_checkout && AGENT_AT_CHECKOUT.has(row.driver) && verdict.probability >= 0.7) {
@@ -147,9 +150,15 @@ export async function runScoringTick(sql: MerchantSql, watermark: Date): Promise
 /** Retention (hourly): raw IPs after 24 h, events and visits after the merchant's retention, sessions when expired. */
 export async function runRetention(sql: MerchantSql) {
   await sql`UPDATE merchant_events SET ip = NULL WHERE ip IS NOT NULL AND created_at < now() - interval '24 hours'`;
-  await sql`DELETE FROM merchant_events e USING merchants m WHERE e.merchant_id = m.merchant_id AND e.created_at < now() - make_interval(days => m.retention_days)`;
-  await sql`DELETE FROM merchant_visits v USING merchants m WHERE v.merchant_id = m.merchant_id AND v.last_at < now() - make_interval(days => m.retention_days)`;
-  await sql`DELETE FROM assessments WHERE created_at < now() - interval '400 days'`;
+  // Verified test runs are training ground truth: their sessions (every event, labelled or not, so a
+  // run's unlabelled pages stay too), visits and orders are kept past retention.
+  const LAB_SESSIONS = sql`SELECT DISTINCT merchant_id, session_id FROM merchant_events WHERE lab_verified`;
+  await sql`DELETE FROM merchant_events e USING merchants m WHERE e.merchant_id = m.merchant_id AND e.created_at < now() - make_interval(days => m.retention_days)
+            AND (e.merchant_id, e.session_id) NOT IN (${LAB_SESSIONS})`;
+  await sql`DELETE FROM merchant_visits v USING merchants m WHERE v.merchant_id = m.merchant_id AND v.last_at < now() - make_interval(days => m.retention_days)
+            AND NOT v.lab_verified AND (v.merchant_id, v.session_id) NOT IN (${LAB_SESSIONS})`;
+  await sql`DELETE FROM assessments a WHERE a.created_at < now() - interval '400 days'
+            AND NOT EXISTS (SELECT 1 FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified)`;
   await sql`DELETE FROM intents WHERE created_at < now() - interval '400 days'`;
   // Evidence outlives the assessment: card disputes can arrive up to about 540 days after the order.
   // Whole orders only, so a kept record's hash chain is never cut short.

@@ -13,6 +13,7 @@ import { dispatchDue } from "../src/webhooks/dispatcher.js";
 import { verifySignature } from "../src/webhooks/sign.js";
 import { signLabToken } from "@honeypot/detection";
 import { parseIgnoreList, raiseAlert } from "../src/siteAlerts.js";
+import { backfillFeatures } from "../src/scoring/backfillFeatures.js";
 
 const spec = JSON.parse(readFileSync(fileURLToPath(new URL("../../../packages/merchant-contract/openapi.json", import.meta.url)), "utf8"));
 const ajv = new (Ajv2020 as any)({ strict: false, allErrors: true });
@@ -509,6 +510,55 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(closed).toMatchObject({ lab_label: run.label, lab_verified: false });
     const audit = await db.admin`SELECT action FROM merchant_audit WHERE merchant_id = ${A.id} AND action LIKE 'lab_run.%' ORDER BY created_at`;
     expect(audit.map((x: any) => x.action)).toEqual(["lab_run.created", "lab_run.created", "lab_run.closed"]);
+  });
+
+  it("training dataset: features on visits, run results, and test-run data kept past retention", async () => {
+    const run = (await dash(A, "GET", "/m/api/lab-runs")).json().runs.find((r: any) => r.kind === "agent" && r.visits > 0);
+    expect(run).toBeTruthy();
+    // C. Every scored visit carries its feature vector and version.
+    const [fv] = await db.admin`SELECT features, feature_version FROM merchant_visits WHERE lab_label = ${run.label} LIMIT 1`;
+    expect(fv!.feature_version).toBe("f1");
+    expect(fv!.features.client_fp_beacons ?? fv!.features.req_count ?? Object.keys(fv!.features).length).toBeGreaterThanOrEqual(0);
+    expect(Object.keys(fv!.features).some((k) => k.startsWith("sig_") || k.startsWith("chk_") || k.startsWith("client_"))).toBe(true);
+    expect(fv!.features).not.toHaveProperty("probability");
+    // Visits scored before features existed get them from the backfill, without being re-scored.
+    const [{ n: visitsBefore }] = await db.admin`SELECT count(*)::int AS n FROM merchant_visits` as any;
+    await db.admin`UPDATE merchant_visits SET features = NULL, feature_version = NULL WHERE lab_label = ${run.label}`;
+    const bf = await backfillFeatures(db.admin as any);
+    expect(bf.updated).toBeGreaterThan(0);
+    const [again] = await db.admin`SELECT features, feature_version FROM merchant_visits WHERE lab_label = ${run.label} LIMIT 1`;
+    expect(again!.feature_version).toBe("f1");
+    expect(again!.features).toEqual(fv!.features);
+    const [{ n: visitsAfter }] = await db.admin`SELECT count(*)::int AS n FROM merchant_visits` as any;
+    expect(visitsAfter).toBe(visitsBefore);
+
+    // B. The Manager reports what happened; it shows on the run.
+    const res = await internal("POST", `/internal/merchant-lab-runs/${run.label}/result`, {
+      agent_location: "cloud", browser: "Perplexity cloud browser", flow: "specific", outcome: "completed", interventions: 1,
+      verdict: "pass", order_id: "UC-1", payment_ref: "pi_1", amount_cents: 3995, prompt: "buy 2 packs", transcript: "done", run_log: "t0 start", details: { asn: "AS7922" },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect((await internal("POST", `/internal/merchant-lab-runs/${run.label}/result`, { verdict: "great" })).statusCode).toBe(400);
+    expect((await internal("POST", "/internal/merchant-lab-runs/m.mer_ABCDEFGH.nope-000000/result", { verdict: "pass" })).statusCode).toBe(404);
+    const listed = (await internal("GET", `/internal/merchant-lab-runs?merchant_id=${A.id}`)).json().runs.find((r: any) => r.label === run.label);
+    expect(listed).toMatchObject({ result_agent_location: "cloud", result_verdict: "pass", result_interventions: 1, result_order_id: "UC-1" });
+    // Merchants can read their runs' results, never write them.
+    expect((await dash(A, "POST", `/internal/merchant-lab-runs/${run.label}/result`, { verdict: "fail" })).statusCode).toBe(404);
+
+    // A. Past retention: a test run's sessions (all their events and visits) stay; other traffic goes.
+    const throwaway = await collect(A, { kind: "page", pl: "pv_retention01", path: "/old" });
+    expect(throwaway.statusCode).toBe(200);
+    const [old] = await db.admin`SELECT session_id FROM merchant_events WHERE page_view_id = 'pv_retention01'`;
+    const runSessions = db.admin`SELECT DISTINCT session_id FROM merchant_events WHERE lab_label = ${run.label}`;
+    await db.admin`UPDATE merchant_events SET created_at = created_at - interval '400 days' WHERE session_id = ${old!.session_id} OR session_id IN (${runSessions})`;
+    await db.admin`UPDATE merchant_visits SET last_at = last_at - interval '400 days' WHERE session_id IN (${runSessions})`;
+    await runRetention(db.admin);
+    const [lab] = await db.admin`SELECT count(*)::int AS n FROM merchant_events WHERE lab_label = ${run.label}`;
+    const [labVisits] = await db.admin`SELECT count(*)::int AS n FROM merchant_visits WHERE lab_label = ${run.label}`;
+    const [gone] = await db.admin`SELECT count(*)::int AS n FROM merchant_events WHERE session_id = ${old!.session_id}`;
+    expect(lab!.n).toBeGreaterThan(0);
+    expect(labVisits!.n).toBeGreaterThan(0);
+    expect(gone!.n).toBe(0);
   });
 
   it("outcomes can be set on the order page: owners, developers and admins, never analysts or other merchants", async () => {

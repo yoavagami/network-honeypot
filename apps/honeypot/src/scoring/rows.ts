@@ -1,13 +1,15 @@
-import { VISIT_GAP_MS, visitSummary, type AgentScore, type Visit } from "@honeypot/detection";
+import { FEATURE_VERSION, VISIT_GAP_MS, visitFeatures, visitSummary, type AgentScore, type Visit, type VisitEvidence } from "@honeypot/detection";
 
 /**
  * Maps a scored visit to its visit_scores row (pure — unit-tested without a DB). `settled` means
  * the visit has been quiet for the visit gap, so no later request can join it and this score is
  * final for its SCORER_VERSION.
  */
-export function visitScoreRow(v: Visit, score: AgentScore, now: Date) {
+export function visitScoreRow(v: Visit, score: AgentScore, now: Date, evidence?: VisitEvidence) {
   const s = visitSummary(v, score);
   return {
+    features: evidence ? visitFeatures(evidence, score) : null,
+    feature_version: evidence ? FEATURE_VERSION : null,
     visit_id: v.id,
     scorer_version: score.scorerVersion,
     computed_at: now,

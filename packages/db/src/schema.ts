@@ -314,6 +314,8 @@ export const visitScores = pgTable("visit_scores", {
   reasons: jsonb("reasons").notNull(),
   ip: inet("ip"),
   summary: jsonb("summary").notNull(),
+  features: jsonb("features"),
+  featureVersion: text("feature_version"),
 });
 
 export const visitRequests = pgTable("visit_requests", {

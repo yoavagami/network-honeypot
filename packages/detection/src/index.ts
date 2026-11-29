@@ -29,6 +29,7 @@ export * from "./agentScore.js";
 export * from "./visits.js";
 export * from "./fixtureRedaction.js";
 export * from "./labToken.js";
+export * from "./features.js";
 export * from "./pageConsistency.js";
 export * from "./pageControl.js";
 export * from "./renderingLadder.js";
