@@ -77,7 +77,7 @@ export function registerCollect(app: FastifyInstance, deps: Deps) {
       const acceptLanguage = (request.headers["accept-language"] as string | undefined)?.slice(0, 256) ?? null;
       const network = b.kind === "page" ? await deps.network.lookup(ip, 300) : null;
       const identity = b.kind === "page" ? await identifyRequest({ ip, userAgent, network, rdnsTimeoutMs: 500 }) : null;
-      const lab = parseLabValue(b.lab, deps.config.labLinkSecret);
+      let lab = parseLabValue(b.lab, deps.config.labLinkSecret, Date.now(), { merchantId: key.merchantId });
 
       // Answer only after the transaction commits, so the beacon is stored before the tag moves on.
       const out = await withMerchant(deps.app, key.merchantId, async (tx) => {
@@ -86,6 +86,11 @@ export function registerCollect(app: FastifyInstance, deps: Deps) {
           ? `Origin ${origin.host ?? "(none)"} is not a verified domain for this site key.`
           : `Origin ${origin.host ?? "(none)"} is not registered. Add it under Settings → Domains (localhost is always allowed with test keys).`);
 
+        // A merchant test run counts only while its run exists and isn't closed (labRuns.ts).
+        if (lab?.verified && lab.label.startsWith("m.")) {
+          const [open] = await tx`SELECT 1 FROM merchant_lab_runs WHERE label = ${lab.label} AND closed_at IS NULL`;
+          if (!open) lab = { label: lab.label, verified: false };
+        }
         const check = verifyToken(deps.config.tokenSecret, b.session_token);
         const valid = check.ok && check.claims.m === key.merchantId && check.claims.k === key.keyId && check.claims.l === key.livemode;
         const sessionId = valid ? check.claims.s : newSessionId();

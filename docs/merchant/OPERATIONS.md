@@ -59,6 +59,18 @@ textual patches (`apps/merchant-api/src/tag.ts`); a test fails if a patch target
   minutes and when a run is created), and the scoring worker records `confirmed_agent` or
   `confirmed_human` once for every final order from a verified lab run. Merchants see uHoney's own
   entries as "uHoney", without the lab label.
+- **Test runs** (`merchant_lab_runs`, migration 0008, apps/merchant-api/src/labRuns.ts). A signed link to a
+  page on the merchant's own domain; whoever opens it (an AI agent, or a person for a manual run) is labelled
+  `m.<merchant_id>.<name>` until the link expires or the run is closed. Created at the top of **/m → Visits**
+  (owners and developers; analysts see the runs but not the links) or by a uHoney admin on **Merchant traffic**
+  with a merchant selected (`created_by_kind = uhoney`). Both sides see every run of the merchant. Merchant
+  labels are signed over a separate payload and only verify on that merchant's site key, so a merchant can't
+  mint uHoney's labels or another merchant's. Orders from a verified run get `confirmed_agent` /
+  `confirmed_human` when final, like lab runs. Merchants see their own run labels on visits and outcomes;
+  uHoney's internal lab labels stay hidden. Audit: `lab_run.created` / `lab_run.closed` (merchant_audit),
+  `create_merchant_lab_run` / `close_merchant_lab_run` (admin audit). The tag keeps the link in sessionStorage
+  and in a first-party cookie `uhoney_lab` until it expires; a merchant's server may forward that cookie as
+  `lab` in `/v1/assess`.
 
 ## Onboarding a merchant
 

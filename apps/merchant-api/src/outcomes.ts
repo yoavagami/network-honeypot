@@ -7,8 +7,8 @@ import type { Scope } from "./queries.js";
  * Order outcomes: what really happened to an order (table feedback). Three sources:
  *   api        the merchant's server, POST /v1/feedback
  *   dashboard  set by hand on the order page, by a merchant user or a uHoney admin
- *   lab        recorded here for orders from uHoney's own verified lab runs, whose kind (agent or
- *              human) is ground truth
+ *   lab        recorded here for orders from verified lab runs (uHoney's own, or a merchant's test
+ *              runs in merchant_lab_runs), whose kind (agent or human) is ground truth
  */
 export const outcomeInput = z.object({
   outcome: z.enum(FEEDBACK_OUTCOMES),
@@ -51,7 +51,11 @@ export async function applyLabOutcomes(sql: MerchantSql): Promise<number> {
            CASE k.kind WHEN 'agent' THEN 'confirmed_agent' ELSE 'confirmed_human' END, 'Lab run ' || v.lab_label, 'lab', 'uhoney'
     FROM assessments a
     JOIN merchant_visits v ON v.visit_id = a.visit_id
-    JOIN lab_run_kinds k ON k.label = v.lab_label
+    JOIN LATERAL (
+      SELECT coalesce(
+        (SELECT r.kind FROM merchant_lab_runs r WHERE r.label = v.lab_label AND r.merchant_id = a.merchant_id),
+        (SELECT lk.kind FROM lab_run_kinds lk WHERE lk.label = v.lab_label)) AS kind
+    ) k ON k.kind IS NOT NULL
     WHERE a.final AND v.lab_verified
       AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.assessment_id = a.assessment_id AND f.source = 'lab')
     ON CONFLICT DO NOTHING
@@ -61,6 +65,8 @@ export async function applyLabOutcomes(sql: MerchantSql): Promise<number> {
 
 /** What a merchant sees of an outcome: uHoney's own entries (lab, admins) without internal detail. */
 export function merchantFeedbackView(f: { outcome: string; note: string | null; source: string; actor: string | null; created_at: Date }) {
+  // The merchant's own test run: keep "Lab run m.<merchant>.…" so it can be traced back to the run.
+  if (f.source === "lab" && f.note?.startsWith("Lab run m.")) return { ...f, actor: "uHoney" };
   if (f.source === "lab") return { ...f, note: null, actor: "uHoney" };
   if (f.actor?.startsWith("admin:")) return { ...f, actor: "uHoney" };
   return f;

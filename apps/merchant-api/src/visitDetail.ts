@@ -90,8 +90,9 @@ export async function buildVisitDetail(tx: MerchantTx, s: Scope, visitId: string
     lastAt: new Date(lastMs),
     requestCount: summary.requestCount,
     pageCount: summary.pageCount,
-    lab: admin ? summary.lab : null,
-    labVerified: admin ? summary.labVerified : false,
+    // Merchants see their own test runs only (m.<merchant_id>.…); uHoney's lab labels stay internal.
+    lab: admin || (summary.labVerified && typeof summary.lab === "string" && summary.lab.startsWith(`m.${row.merchant_id}.`)) ? summary.lab : null,
+    labVerified: admin || (summary.labVerified && typeof summary.lab === "string" && summary.lab.startsWith(`m.${row.merchant_id}.`)) ? summary.labVerified : false,
     unboundBeacons: summary.unboundBeacons,
     hasBrowserBeacon: summary.hasBrowserBeacon,
     score: admin ? score : merchantScore(score),

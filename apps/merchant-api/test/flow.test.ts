@@ -437,6 +437,80 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(orders.find((o: any) => o.assessment_id === id).outcome).toBe("confirmed_agent");
   });
 
+  it("merchant test runs: created in /m or by an admin, labelled visits and orders, seen by both", async () => {
+    // Start page must be on one of the merchant's domains (localhost is fine for development).
+    expect((await dash(A, "POST", "/m/api/lab-runs", { kind: "agent", agent: "claude_in_chrome", start_url: "https://elsewhere.example/" })).statusCode).toBe(400);
+    expect((await dash(A.analyst, "POST", "/m/api/lab-runs", { kind: "agent", start_url: "http://localhost:3000/" })).statusCode).toBe(403);
+    const cr = await dash(A, "POST", "/m/api/lab-runs", { kind: "agent", agent: "claude_in_chrome", agent_mode: "default", start_url: "http://localhost:3000/products/9?lab=old#x", scenario: "buy 2 bars" });
+    expect(cr.statusCode, cr.body).toBe(201);
+    const run = cr.json().run;
+    expect(run).toMatchObject({ merchant_id: A.id, kind: "agent", agent: "claude_in_chrome", created_by_kind: "merchant", created_by: "user:owner@alpha.test", start_url: "http://localhost:3000/products/9" });
+    expect(run.label).toMatch(new RegExp(`^m\\.${A.id}\\.claude-in-chrome-[a-z0-9]{6}$`));
+    const link = new URL(cr.json().link);
+    const lab = link.searchParams.get("lab")!;
+    expect(lab.startsWith(`${run.label}~`)).toBe(true);
+
+    // The agent shops through the link: page, behaviour, then Pay.
+    const p = await collect(A, { kind: "page", pl: "pv_mrun0000001", path: "/products/9", lab });
+    const st = p.json().session_token;
+    await collect(A, { kind: "event", session_token: st, pl: "pv_mrun0000001", path: "/checkout", lab, data: { name: "pay_clicked", order_id: "ord_mrun_1" } });
+    const a = await server(A, "POST", "/v1/assess", { session_token: st, order: { id: "ord_mrun_1", amount: 3995, currency: "EUR" }, request: { ip: "203.0.113.51", user_agent: CHROME, headers: { accept: "*/*", "accept-language": "en", "sec-fetch-site": "same-origin" } } });
+    expect(a.statusCode).toBe(200);
+    // Another merchant's run label never verifies on A's site key.
+    const foreign = signLabToken(`m.mer_ABCDEFGH.claude-01`, Math.floor(Date.now() / 1000) + 3600, LAB_SECRET);
+    await collect(A, { kind: "page", pl: "pv_mrun0000002", path: "/", lab: foreign });
+    const [fe] = await db.admin`SELECT lab_verified FROM merchant_events WHERE page_view_id = 'pv_mrun0000002'`;
+    expect(fe!.lab_verified).toBe(false);
+
+    await runScoringTick(db.admin, new Date(Date.now() - 3600_000));
+    const [as] = await db.admin`SELECT assessment_id FROM assessments WHERE order_id = 'ord_mrun_1'`;
+    await db.admin`UPDATE assessments SET final = true WHERE assessment_id = ${as!.assessment_id}`;
+    await runScoringTick(db.admin, new Date());
+
+    // The merchant sees its run with the visit, the order and its outcome, and its own label on visits.
+    const mine = (await dash(A, "GET", "/m/api/lab-runs")).json();
+    expect(mine).toMatchObject({ enabled: true, can_create: true });
+    const r = mine.runs.find((x: any) => x.label === run.label);
+    expect(r).toMatchObject({ status: "open", visits: 1, orders: 1, outcomes: ["confirmed_agent"], coverage: 1 });
+    expect(r.link).toContain("lab=");
+    const analystView = (await dash(A.analyst, "GET", "/m/api/lab-runs")).json();
+    expect(analystView.can_create).toBe(false);
+    expect(analystView.runs.find((x: any) => x.label === run.label).link).toBeNull();
+    const runVisits = (await dash(A, "GET", `/m/api/visits?run=${run.label}`)).json().visits;
+    expect(runVisits.map((v: any) => v.test_run)).toEqual([run.label]);
+    const labOnly = (await dash(A, "GET", "/m/api/visits?lab=1")).json().visits;
+    expect(labOnly.every((v: any) => v.test_run?.startsWith(`m.${A.id}.`))).toBe(true);
+    // uHoney's own lab label stays hidden from the merchant.
+    expect((await dash(A, "GET", "/m/api/visits")).json().visits.some((v: any) => v.test_run === "claude-chrome-uchoco-1")).toBe(false);
+    const order = (await dash(A, "GET", `/m/api/orders/${as!.assessment_id}?mode=test`)).json();
+    expect(order.feedback).toEqual([expect.objectContaining({ outcome: "confirmed_agent", source: "lab", note: `Lab run ${run.label}`, actor: "uHoney" })]);
+
+    // A uHoney admin creates a manual (human) run for the merchant; both sides see every run.
+    const ar = await internal("POST", `/internal/merchants/${A.id}/lab-runs`, { kind: "human", start_url: "http://localhost:3000/", ttl_days: 1 });
+    expect(ar.statusCode, ar.body).toBe(201);
+    expect(ar.json().run).toMatchObject({ kind: "human", agent: null, created_by_kind: "uhoney", created_by: "admin:tester" });
+    expect(ar.json().run.label).toMatch(new RegExp(`^m\\.${A.id}\\.manual-`));
+    const adminRuns = (await internal("GET", `/internal/merchant-lab-runs?merchant_id=${A.id}`)).json().runs.map((x: any) => x.label);
+    expect(adminRuns).toEqual(expect.arrayContaining([run.label, ar.json().run.label]));
+    expect((await dash(A, "GET", "/m/api/lab-runs")).json().runs.map((x: any) => x.label)).toEqual(expect.arrayContaining([run.label, ar.json().run.label]));
+
+    // The merchant's server can forward the uhoney_lab cookie at Pay when the beacons carried no run.
+    const p2 = await collect(A, { kind: "page", pl: "pv_mrun0000004", path: "/checkout" });
+    const a2 = await server(A, "POST", "/v1/assess", { session_token: p2.json().session_token, lab, order: { id: "ord_mrun_2", amount: 990, currency: "EUR" }, request: { ip: "203.0.113.52", user_agent: CHROME, headers: { accept: "*/*", "accept-language": "en" } } });
+    expect(a2.statusCode, a2.body).toBe(200);
+    const [ev2] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE kind = 'assess' AND data->'order'->>'id' = 'ord_mrun_2'`;
+    expect(ev2).toMatchObject({ lab_label: run.label, lab_verified: true });
+
+    // Closing a run stops its link from labelling new visits.
+    expect((await dash(A.analyst, "POST", `/m/api/lab-runs/${run.label}/close`)).statusCode).toBe(403);
+    expect((await dash(A, "POST", `/m/api/lab-runs/${run.label}/close`)).statusCode).toBe(200);
+    await collect(A, { kind: "page", pl: "pv_mrun0000003", path: "/", lab });
+    const [closed] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE page_view_id = 'pv_mrun0000003'`;
+    expect(closed).toMatchObject({ lab_label: run.label, lab_verified: false });
+    const audit = await db.admin`SELECT action FROM merchant_audit WHERE merchant_id = ${A.id} AND action LIKE 'lab_run.%' ORDER BY created_at`;
+    expect(audit.map((x: any) => x.action)).toEqual(["lab_run.created", "lab_run.created", "lab_run.closed"]);
+  });
+
   it("outcomes can be set on the order page: owners, developers and admins, never analysts or other merchants", async () => {
     const [a] = await db.admin`SELECT assessment_id FROM assessments WHERE order_id = 'ord_1'`;
     const id = a!.assessment_id as string;

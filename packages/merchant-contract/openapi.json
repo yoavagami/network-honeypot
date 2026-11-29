@@ -211,6 +211,7 @@
           "stage": { "type": "string", "enum": ["pay", "checkout"], "default": "pay" },
           "order": { "$ref": "#/components/schemas/Order" },
           "intent_ref": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$", "description": "Optional. The intent this order should fulfil: an intent id or your own reference." },
+          "lab": { "type": "string", "maxLength": 120, "description": "Optional. The value of the uhoney_lab cookie the tag sets when the shopper came through a test-run link. Used only when the tag's beacons for this session carry no run." },
           "request": {
             "type": "object",
             "description": "The visitor's request to your server, as you received it.",

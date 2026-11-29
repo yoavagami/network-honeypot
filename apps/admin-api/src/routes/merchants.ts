@@ -9,7 +9,7 @@ import { audit } from "../audit.js";
  * can filter by one; merchants themselves only ever see their own data, in their own dashboard.
  */
 const MERCHANT_RE = /^mer_[0-9A-HJKMNP-TV-Z]{8}$/;
-const ALLOWED_QUERY = new Set(["status", "merchant_id", "mode", "driver", "agents", "before", "limit", "days", "decision", "path", "bucket", "lab", "labels", "since"]);
+const ALLOWED_QUERY = new Set(["status", "merchant_id", "mode", "driver", "agents", "before", "limit", "days", "decision", "path", "bucket", "lab", "labels", "since", "run"]);
 
 async function forward(request: FastifyRequest, reply: FastifyReply, method: "GET" | "POST", path: string, body?: unknown) {
   if (!config.merchantInternalUrl || !config.merchantInternalToken) {
@@ -79,6 +79,25 @@ export function registerMerchantRoutes(app: FastifyInstance) {
       });
     }
   }
+
+  // Merchant test runs (merchant-api labRuns.ts): every merchant's, or one; an admin can create a
+  // run for a merchant (tagged as created by uHoney) and close any.
+  app.get("/api/merchant-data/lab-runs", async (request, reply) => {
+    await logView(request, "lab-runs", filterMerchant(request));
+    return forward(request, reply, "GET", "merchant-lab-runs");
+  });
+  app.post("/api/merchants/:id/lab-runs", async (request, reply) => {
+    if (!MERCHANT_RE.test(id(request))) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+    const b = (request.body ?? {}) as { kind?: unknown; agent?: unknown };
+    await audit(request.adminSession!.adminUserId, "create_merchant_lab_run", id(request), null, { kind: typeof b.kind === "string" ? b.kind.slice(0, 10) : null, agent: typeof b.agent === "string" ? b.agent.slice(0, 60) : null });
+    return forward(request, reply, "POST", `merchants/${id(request)}/lab-runs`, request.body ?? {});
+  });
+  app.post("/api/merchant-lab-runs/:label/close", async (request, reply) => {
+    const label = (request.params as { label: string }).label;
+    if (!/^m\.mer_[0-9A-HJKMNP-TV-Z]{8}\.[a-z0-9-]{1,40}$/.test(label)) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+    await audit(request.adminSession!.adminUserId, "close_merchant_lab_run", label.split(".")[1]!, null, { label });
+    return forward(request, reply, "POST", `merchant-lab-runs/${label}/close`, {});
+  });
 
   // An admin sets what really happened to a merchant's order.
   app.post("/api/merchant-data/orders/:id/outcome", async (request, reply) => {

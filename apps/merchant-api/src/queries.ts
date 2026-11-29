@@ -49,7 +49,7 @@ export async function overview(tx: MerchantTx, s: Scope, days: number) {
   return { days, totals: { ...totals!, agent_share: totals!.visits ? totals!.agent_visits / totals!.visits : 0 }, drivers, agents, funnel, daily, orders };
 }
 
-export interface VisitFilters { driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; before?: string; limit?: number; activeSinceMs?: number }
+export interface VisitFilters { driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; labPrefix?: string; labLabel?: string; before?: string; limit?: number; activeSinceMs?: number }
 
 export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -66,6 +66,8 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
       ${f.agentsOnly ? tx`AND (v.driver = ANY(${AGENT_DRIVERS}) OR v.probability >= 0.7)` : tx``}
       ${f.bucket ? tx`AND v.bucket = ${f.bucket}` : tx``}
       ${f.labOnly ? tx`AND v.lab_label IS NOT NULL` : tx``}
+      ${f.labPrefix ? tx`AND v.lab_verified AND starts_with(v.lab_label, ${f.labPrefix})` : tx``}
+      ${f.labLabel ? tx`AND v.lab_verified AND v.lab_label = ${f.labLabel}` : tx``}
       ${f.before ? tx`AND v.last_at < ${new Date(f.before)}` : tx``}
       ${f.activeSinceMs ? tx`AND v.last_at >= ${new Date(Date.now() - f.activeSinceMs)}` : tx``}
     ORDER BY v.last_at DESC LIMIT ${limit}`;

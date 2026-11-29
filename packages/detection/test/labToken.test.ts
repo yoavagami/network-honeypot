@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseLabValue, signLabToken } from "../src/labToken.js";
+import { labMerchantId, merchantLabLabel, parseLabValue, signLabToken } from "../src/labToken.js";
 
 const SECRET = "test-secret-0123456789";
 const now = Date.parse("2026-11-13T10:00:00Z");
@@ -35,5 +35,33 @@ describe("signed lab links", () => {
     expect(parseLabValue("a".repeat(200), SECRET, now)).toBeNull();
     expect(parseLabValue(undefined, SECRET, now)).toBeNull();
     expect(() => signLabToken("bad label", in1h, SECRET)).toThrow();
+  });
+
+  describe("merchant test runs", () => {
+    const A = "mer_T0D099B6", B = "mer_ABCDEFGH";
+    const label = merchantLabLabel(A, "claude-01");
+
+    it("verifies only on the owning merchant's site", () => {
+      const t = signLabToken(label, in1h, SECRET);
+      expect(parseLabValue(t, SECRET, now, { merchantId: A })).toEqual({ label, verified: true, expiresAt: in1h });
+      expect(parseLabValue(t, SECRET, now, { merchantId: B })?.verified).toBe(false);
+      expect(parseLabValue(t, SECRET, now)?.verified).toBe(false); // honeypot
+      expect(labMerchantId(label)).toBe(A);
+      expect(labMerchantId("claude-chrome-checkout-1")).toBeNull();
+    });
+
+    it("can't be made from a uHoney link, or turned into one", () => {
+      // A uHoney signature over the same label/expiry doesn't verify as a merchant run, and back.
+      const forged = `${label}~${in1h}~${signLabToken("claude-chrome-checkout-1", in1h, SECRET).split("~")[2]}`;
+      expect(parseLabValue(forged, SECRET, now, { merchantId: A })?.verified).toBe(false);
+      const t = signLabToken(label, in1h, SECRET);
+      const renamed = t.replace(label, `m.${B}.claude-01`);
+      expect(parseLabValue(renamed, SECRET, now, { merchantId: B })?.verified).toBe(false);
+    });
+
+    it("rejects malformed merchant labels", () => {
+      expect(() => signLabToken("m.not-a-merchant.x", in1h, SECRET)).toThrow();
+      expect(() => merchantLabLabel(A, "Has Spaces")).toThrow();
+    });
   });
 });
