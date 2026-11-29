@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LAB_LINK_MAX_TTL_S, merchantLabLabel, signLabToken } from "@honeypot/detection";
 import type { MerchantTx } from "@honeypot/merchant-db";
 import { randomString } from "./ids.js";
+import { listVisits } from "./queries.js";
 
 /**
  * Merchant test runs (table merchant_lab_runs). A run is a signed link to a page on the merchant's
@@ -79,10 +80,11 @@ export async function createLabRun(
   return { ok: true, run: run!, link: labRunLink(run!, secret) };
 }
 
+/** `merchantId` set: the merchant closing one of its own runs (never uHoney's). null: a uHoney admin, any run. */
 export async function closeLabRun(tx: MerchantTx, merchantId: string | null, label: string): Promise<LabRunRow | null> {
   const [run] = await tx<LabRunRow[]>`
     UPDATE merchant_lab_runs SET closed_at = coalesce(closed_at, now())
-    WHERE label = ${label} ${merchantId ? tx`AND merchant_id = ${merchantId}` : tx``}
+    WHERE label = ${label} ${merchantId ? tx`AND merchant_id = ${merchantId} AND created_by_kind = 'merchant'` : tx``}
     RETURNING *`;
   return run ?? null;
 }
@@ -92,7 +94,7 @@ export async function closeLabRun(tx: MerchantTx, merchantId: string | null, lab
  * label coverage (of every event in the run's sessions, how many carried the label — anything under
  * 100% means part of the run was not labelled, e.g. the agent lost the link).
  */
-export async function listLabRuns(tx: MerchantTx, merchantId: string | null, secret: string, opts: { limit?: number; before?: string; withLinks?: boolean } = {}) {
+export async function listLabRuns(tx: MerchantTx, merchantId: string | null, secret: string, opts: { limit?: number; before?: string; withLinks?: boolean; label?: string; createdBy?: "merchant" | "uhoney" } = {}) {
   const limit = Math.min(Math.max(opts.limit ?? 25, 1), 200);
   const before = opts.before && !Number.isNaN(Date.parse(opts.before)) ? new Date(opts.before) : null;
   const rows = await tx`
@@ -127,7 +129,7 @@ export async function listLabRuns(tx: MerchantTx, merchantId: string | null, sec
       WHERE e.merchant_id = r.merchant_id AND e.created_at >= r.created_at
         AND e.session_id IN (SELECT v.session_id FROM merchant_visits v WHERE v.merchant_id = r.merchant_id AND v.lab_label = r.label AND v.lab_verified)
     ) cv ON true
-    WHERE true ${merchantId ? tx`AND r.merchant_id = ${merchantId}` : tx``} ${before ? tx`AND r.created_at < ${before}` : tx``}
+    WHERE true ${merchantId ? tx`AND r.merchant_id = ${merchantId}` : tx``} ${opts.label ? tx`AND r.label = ${opts.label}` : tx``} ${opts.createdBy ? tx`AND r.created_by_kind = ${opts.createdBy}` : tx``} ${before ? tx`AND r.created_at < ${before}` : tx``}
     ORDER BY r.created_at DESC
     LIMIT ${limit}`;
   const now = Date.now();
@@ -179,4 +181,24 @@ export async function saveLabRunResult(tx: MerchantTx, label: string, input: z.i
       transcript = EXCLUDED.transcript, run_log = EXCLUDED.run_log, details = EXCLUDED.details
     RETURNING label, merchant_id, reported_at, agent_location, outcome, verdict, interventions`;
   return saved;
+}
+
+/** Result fields a merchant sees: what happened, never the prompt, transcript or run log (uHoney's test tooling). */
+const MERCHANT_RESULT_COLS = ["reported_at", "agent_location", "browser", "flow", "outcome", "interventions", "verdict", "order_id", "amount_cents"] as const;
+const ADMIN_RESULT_COLS = [...MERCHANT_RESULT_COLS, "reported_by", "payment_ref", "prompt", "transcript", "run_log", "details"] as const;
+
+/**
+ * One run with its result and visits (test and live keys both: a run belongs to a site, not a key mode).
+ * `merchantId` null: any merchant (uHoney admin). `audience` decides which result fields are returned.
+ */
+export async function getLabRun(tx: MerchantTx, merchantId: string | null, label: string, secret: string, audience: "admin" | "merchant", withLink: boolean) {
+  // A merchant sees only the runs it created; uHoney's own runs on its site stay internal.
+  const [run] = await listLabRuns(tx, merchantId, secret, { label, limit: 1, withLinks: withLink, createdBy: audience === "merchant" ? "merchant" : undefined });
+  if (!run) return null;
+  const cols = audience === "admin" ? ADMIN_RESULT_COLS : MERCHANT_RESULT_COLS;
+  const [result] = await tx`SELECT ${tx(cols as unknown as string[])} FROM merchant_lab_run_results WHERE label = ${label}`;
+  const visits = (await Promise.all([false, true].map((livemode) =>
+    listVisits(tx, { merchantId: run.merchant_id, livemode }, { labLabel: label, limit: 200 }))))
+    .flat().sort((a: any, b: any) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
+  return { run, result: result ?? null, visits };
 }

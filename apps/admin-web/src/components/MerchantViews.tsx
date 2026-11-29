@@ -161,6 +161,18 @@ export function MerchantVisitHeader({ v, showLab }: { v: import("../api.js").Age
   );
 }
 
+/** Link to a test run's page: the merchant portal's or the admin's, by the page's base path. */
+export const testRunHref = (base: string, label: string) => `${base === "/m" ? "/m" : ""}/test-runs/${encodeURIComponent(label)}`;
+
+/** "test run" marker on an order or visit that came from a labelled test run. */
+export function TestRunPill({ label, base }: { label: string; base: string }) {
+  return (
+    <Link to={testRunHref(base, label)} className="run-pill" title={`From test run ${label}`} onClick={(e) => e.stopPropagation()}>
+      test run
+    </Link>
+  );
+}
+
 export function OrdersTable({ orders, base, showMerchant, mode }: { orders: OrderRow[]; base: string; showMerchant?: boolean; mode: Mode }) {
   const rowLink = useRowLink();
   if (!orders.length) return <p className="muted">No assessed orders yet.</p>;
@@ -174,7 +186,7 @@ export function OrdersTable({ orders, base, showMerchant, mode }: { orders: Orde
           <tr key={o.assessment_id} {...rowLink(`${base}/orders/${o.assessment_id}?mode=${mode}`)}>
             {showMerchant && <td><span title={o.merchant_id}>{o.company}</span></td>}
             <td><Link to={`${base}/orders/${o.assessment_id}?mode=${mode}`}>{fmtTime(o.created_at)}</Link></td>
-            <td>{o.order_id}</td>
+            <td>{o.order_id}{o.test_run && <> <TestRunPill label={o.test_run} base={base} /></>}</td>
             <td>{fmtMoney(o.amount, o.currency)}</td>
             <td><ControlChip mode={o.driver} /></td>
             <td><AgentName agent={o.agent?.id ?? null} verified={o.agent?.verified} /></td>

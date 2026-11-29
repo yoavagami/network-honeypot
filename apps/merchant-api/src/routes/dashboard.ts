@@ -18,7 +18,7 @@ import { enqueueEvent } from "../webhooks/enqueue.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { RateLimiter } from "../ratelimit.js";
 import { merchantFeedbackView, outcomeInput, setOrderOutcome } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, listLabRuns, nextBefore, LAB_RUN_AGENTS } from "../labRuns.js";
+import { closeLabRun, createLabRun, getLabRun, labRunInput, listLabRuns, nextBefore, LAB_RUN_AGENTS } from "../labRuns.js";
 import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
 
 declare module "fastify" {
@@ -74,8 +74,12 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
   // Lab labels: a merchant sees its own test runs (m.<merchant_id>.…, verified); uHoney's internal
   // lab runs stay hidden.
   const ownLabPrefix = (r: FastifyRequest) => `m.${session(r).merchantId}.`;
-  const merchantVisitView = (r: FastifyRequest, { lab_label, lab_verified, ...rest }: any) =>
-    ({ ...rest, test_run: lab_verified && typeof lab_label === "string" && lab_label.startsWith(ownLabPrefix(r)) ? lab_label : null });
+  // Only runs the merchant created are named; visits of uHoney's own runs on its site show as plain traffic.
+  const merchantVisitView = (r: FastifyRequest, { lab_label, lab_verified, lab_by_merchant, ...rest }: any) =>
+    ({ ...rest, test_run: lab_verified && lab_by_merchant && typeof lab_label === "string" && lab_label.startsWith(ownLabPrefix(r)) ? lab_label : null });
+
+  // Orders name a test run only when the merchant created it (uHoney's own runs stay internal).
+  const merchantOrderView = ({ test_run, test_run_by_merchant, ...rest }: any) => ({ ...rest, test_run: test_run_by_merchant ? test_run : null });
 
   // ---------------------------------------------------------------- auth
 
@@ -175,7 +179,7 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
     const labLabel = q.run && MERCHANT_LAB_LABEL_RE.test(q.run) && q.run.startsWith(prefix) ? q.run : undefined;
     const visits = await scoped(request, (tx, s) => listVisits(tx, s, {
       driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined,
-      labPrefix: q.lab === "1" ? prefix : undefined, labLabel, before: q.before, limit: Number(q.limit) || 50,
+      labPrefix: q.lab === "1" ? prefix : undefined, labLabel, ownRunsOnly: true, before: q.before, limit: Number(q.limit) || 50,
     }));
     return reply.send({ visits: visits.map((v: any) => merchantVisitView(request, v)) });
   });
@@ -188,13 +192,19 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
 
   app.get("/m/api/orders", async (request, reply) => {
     const q = request.query as Record<string, string>;
-    return reply.send({ orders: await scoped(request, (tx, s) => listOrders(tx, s, { decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
+    const orders = await scoped(request, (tx, s) => listOrders(tx, s, { decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 }));
+    return reply.send({ orders: orders.map((o: any) => merchantOrderView(o)) });
   });
 
   app.get<{ Params: { id: string } }>("/m/api/orders/:id", async (request, reply) => {
     const out = await scoped(request, (tx, s) => getOrder(tx, s, request.params.id));
     if (!out) return reply.status(404).send({ error: { code: "not_found", message: "No such order." } });
-    return reply.send({ ...out, feedback: out.feedback.map((f: any) => merchantFeedbackView(f)) });
+    const s = session(request);
+    const labels = out.feedback.map((f: any) => (f.source === "lab" && f.note?.startsWith("Lab run ") ? f.note.slice("Lab run ".length) : null)).filter(Boolean);
+    const own = labels.length
+      ? new Set((await withMerchant(deps.app, s.merchantId, (tx) => tx<{ label: string }[]>`SELECT label FROM merchant_lab_runs WHERE merchant_id = ${s.merchantId} AND created_by_kind = 'merchant' AND label = ANY(${labels})`)).map((r) => r.label))
+      : new Set<string>();
+    return reply.send({ ...merchantOrderView(out), feedback: out.feedback.map((f: any) => merchantFeedbackView(f, own)) });
   });
 
   // What really happened to the order, set by hand (owner or developer).
@@ -218,8 +228,18 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
     const s = session(request);
     const q = request.query as Record<string, string>;
     const limit = Math.min(Math.max(Number(q.limit) || 25, 1), 100);
-    const runs = await withMerchant(deps.app, s.merchantId, (tx) => listLabRuns(tx, s.merchantId, config.labLinkSecret ?? "", { withLinks: atLeast(s.role, "developer"), limit, before: q.before }));
+    const runs = await withMerchant(deps.app, s.merchantId, (tx) => listLabRuns(tx, s.merchantId, config.labLinkSecret ?? "", { withLinks: atLeast(s.role, "developer"), limit, before: q.before, createdBy: "merchant" }));
     return reply.send({ enabled: Boolean(config.labLinkSecret), can_create: atLeast(s.role, "developer"), agents: LAB_RUN_AGENTS, runs, next_before: nextBefore(runs, limit) });
+  });
+
+  // One of this merchant's runs (including those uHoney created on its site): what happened and how it was scored.
+  app.get<{ Params: { label: string } }>("/m/api/lab-runs/:label", async (request, reply) => {
+    const s = session(request);
+    const label = request.params.label;
+    if (!MERCHANT_LAB_LABEL_RE.test(label) || !label.startsWith(ownLabPrefix(request))) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+    const out = await withMerchant(deps.app, s.merchantId, (tx) => getLabRun(tx, s.merchantId, label, config.labLinkSecret ?? "", "merchant", atLeast(s.role, "developer")));
+    if (!out) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+    return reply.send({ ...out, visits: out.visits.map((v: any) => merchantVisitView(request, v)) });
   });
 
   app.post("/m/api/lab-runs", async (request, reply) => {

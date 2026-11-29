@@ -222,3 +222,9 @@ tr.selected td { background: color-mix(in srgb, var(--accent, #c78a1d) 14%, tran
 
 .attention { display: flex; flex-direction: column; gap: .5rem; }
 .attention .item { display: flex; align-items: center; gap: .6rem; }
+
+/* Test run detail: runner record */
+.pre-wrap { white-space: pre-wrap; word-break: break-word; max-height: 28rem; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .75rem; font-family: var(--mono); font-size: .78rem; }
+details > summary { cursor: pointer; padding: .35rem 0; }
+.run-pill { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #c7a6ff; background: #261b3d; border: 1px solid #4b3577; vertical-align: middle; }
+.run-pill:hover { border-color: #c7a6ff; }

@@ -65,7 +65,7 @@ export function DetectionOverviewPage() {
             </div>
             <div className="item">
               {openRuns.length > 0
-                ? <><span className="badge low">{openRuns.length}</span> <Link to="/merchant-traffic">Open test run{openRuns.length > 1 ? "s" : ""}</Link>
+                ? <><span className="badge low">{openRuns.length}</span> <Link to="/test-runs">Open test run{openRuns.length > 1 ? "s" : ""}</Link>
                     <span className="muted small">{openRuns.slice(0, 4).map((r) => `${r.company}: ${r.agent ?? r.kind}`).join(" · ")}{openRuns.length > 4 ? " …" : ""}</span></>
                 : <span className="muted">No open test runs.</span>}
             </div>
@@ -84,6 +84,7 @@ export function DetectionOverviewPage() {
 
       <p className="small">
         <Link to={`/merchant-traffic?mode=${mode}`}>Visits and orders →</Link>{" · "}
+        <Link to="/test-runs">Test runs →</Link>{" · "}
         <Link to="/agents">Agent scoring lab →</Link>{" · "}
         <Link to="/training-data">Training data →</Link>
       </p>

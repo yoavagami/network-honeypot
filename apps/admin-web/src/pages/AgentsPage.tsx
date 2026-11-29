@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type AgentBucket, type AgentConsistencyCheck, type AgentRequestRow, type AgentVisitsResponse } from "../api.js";
-import { LabRunsPanel } from "../components/LabRunsPanel.js";
 import { AgentBadge, ControlChip, ProbabilityBar, BUCKET_LABEL, CONTROL_LABEL, TYPE_LABEL } from "../components/AgentBadge.js";
 
 const BUCKETS: AgentBucket[] = ["ai_agent", "probably_ai_agent", "not_sure", "not_ai_agent"];
@@ -111,7 +110,7 @@ export function AgentsPage() {
       <div className="tabs">
         <button className={tab === "visits" ? "active" : ""} onClick={() => setTab("visits")}>Visits</button>
         <button className={tab === "requests" ? "active" : ""} onClick={() => setTab("requests")}>Requests</button>
-        <button className={tab === "lab" ? "active" : ""} onClick={() => setTab("lab")}>Lab runs</button>
+        <button className={tab === "lab" ? "active" : ""} onClick={() => setTab("lab")}>Labelled visits</button>
       </div>
 
       {tab !== "requests" && visits && (
@@ -176,7 +175,10 @@ export function AgentsPage() {
         : <div className="banner warn">No stored scores yet. The honeypot's scoring worker fills this in as traffic arrives; to backfill history run <span className="mono">pnpm rescore --days 7</span>.</div>)}
       {tab === "lab" && (
         <>
-          <LabRunsPanel onPick={(label) => { setLabPick(label); setQInput(label); setQ(label); }} />
+          <div className="banner" style={{ marginBottom: "1rem" }}>
+            Visits to uHoney's shop that carried a lab label. Create runs, and see every run with its result on any site, in{" "}
+            <Link to="/test-runs?site=uhoney">Test runs →</Link>
+          </div>
           <div className="toolbar">
             <select value={labScope} onChange={(e) => { setLabScope(e.target.value as "verified" | "only"); setLabPick(""); }} aria-label="Lab labels">
               <option value="only">All lab labels (signed and claimed)</option>

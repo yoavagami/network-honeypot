@@ -15,6 +15,7 @@ const DETECTION_NAV: NavItem[] = [
   { to: "/", label: "Overview", end: true },
   { to: "/merchants", label: "Merchants" },
   { to: "/merchant-traffic", label: "Traffic & orders" },
+  { to: "/test-runs", label: "Test runs" },
   { to: "/agents", label: "Agent scoring lab" },
   { to: "/training-data", label: "Training data" },
 ];

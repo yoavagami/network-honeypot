@@ -86,6 +86,13 @@ export function registerMerchantRoutes(app: FastifyInstance) {
     await logView(request, "lab-runs", filterMerchant(request));
     return forward(request, reply, "GET", "merchant-lab-runs");
   });
+  // One run with its full result (prompt, transcript, run log) and visits. Access-logged against its merchant.
+  app.get("/api/merchant-data/lab-runs/:label", async (request, reply) => {
+    const label = (request.params as { label: string }).label;
+    if (!/^m\.mer_[0-9A-HJKMNP-TV-Z]{8}\.[a-z0-9-]{1,40}$/.test(label)) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+    await logView(request, `lab-run:${label}`, label.split(".")[1]!);
+    return forward(request, reply, "GET", `merchant-lab-runs/${label}`);
+  });
   app.post("/api/merchants/:id/lab-runs", async (request, reply) => {
     if (!MERCHANT_RE.test(id(request))) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
     const b = (request.body ?? {}) as { kind?: unknown; agent?: unknown };

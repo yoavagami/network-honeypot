@@ -29,11 +29,13 @@ export interface VisitRow {
   checks_failed: number; checks_compared: number; lab_label?: string | null; lab_verified?: boolean; test_run?: string | null;
   agent: string | null; proven: boolean; driver: string; handover: { page: string | null; at: string | null } | null; page_count: number;
   reached_checkout: boolean; reached_pay: boolean; network: { asn: string | null; organization: string | null; country: string | null } | null;
-  user_agent: string | null; paths: string[] | null; assessments: number;
+  user_agent: string | null; paths: string[] | null; assessments: number; livemode?: boolean;
 }
 export interface OrderRow {
   assessment_id: string; merchant_id: string; company: string; order_id: string; amount: number; currency: string; visit_id: string | null; final: boolean;
   token_status: string; created_at: string; driver: string; decision: string | null; score: number; agent: { id: string; operator: string | null; verified: boolean } | null; outcome: string | null;
+  /** The test run this order came from (merchants: only runs they created). */
+  test_run?: string | null;
 }
 export interface Overview {
   days: number;
@@ -46,6 +48,7 @@ export interface Overview {
 }
 export interface OrderDetail {
   assessment_id: string; merchant_id: string; company: string; visit_id: string | null; token_status: string; header_count: number; server_ms: number; final: boolean; created_at: string;
+  test_run?: string | null;
   response: Record<string, any>; feedback: Array<{ outcome: string; note: string | null; source: "api" | "dashboard" | "lab"; actor: string | null; created_at: string }>;
 }
 /** A merchant test run (merchant-api labRuns.ts) with what was seen. */
@@ -55,7 +58,19 @@ export interface TestRun {
   closed_at: string | null; status: "open" | "expired" | "closed"; link: string | null;
   visits: number; last_seen: string | null; detected_agents: string[]; drivers: string[]; buckets: string[]; proven: number; max_probability: number | null;
   orders: number; decisions: string[]; outcomes: string[]; amount: number | null; coverage: number | null;
+  /** What the runner (the Manager's purchase matrix) reported happened; null until it reports. */
+  result_agent_location?: string | null; result_outcome?: string | null; result_verdict?: string | null;
+  result_interventions?: number | null; result_order_id?: string | null; result_reported_at?: string | null;
+  /** Admin view only: honeypot runs (uhoney.shop) shown next to merchant runs. */
+  site?: "honeypot" | "merchant";
 }
+/** A run's reported result. Merchants get what happened; prompt, transcript and run log are admin-only. */
+export interface TestRunResult {
+  reported_at: string; agent_location: string | null; browser: string | null; flow: string | null; outcome: string | null;
+  interventions: number | null; verdict: string | null; order_id: string | null; amount_cents: number | null;
+  reported_by?: string; payment_ref?: string | null; prompt?: string | null; transcript?: string | null; run_log?: string | null; details?: Record<string, unknown> | null;
+}
+export interface TestRunDetail { run: TestRun; result: TestRunResult | null; visits: VisitRow[] }
 export interface TestRunsList { enabled: boolean; can_create?: boolean; agents: string[]; runs: TestRun[]; next_before?: string | null }
 export interface TestRunInput { kind: "agent" | "human"; agent?: string; agent_mode?: string; start_url: string; scenario?: string; notes?: string; ttl_days?: number }
 
@@ -91,6 +106,7 @@ export const adminMerchants = {
   orders: (p: { merchant_id?: string; mode: Mode; decision?: string }) => request<{ orders: OrderRow[] }>(`/api/merchant-data/orders${qs(p)}`),
   order: (id: string, mode: Mode) => request<OrderDetail>(`/api/merchant-data/orders/${id}${qs({ mode })}`),
   setOutcome: (id: string, mode: Mode, outcome: string, note?: string) => request<{ ok: true }>(`/api/merchant-data/orders/${id}/outcome${qs({ mode })}`, { method: "POST", body: JSON.stringify({ outcome, note: note || undefined }) }),
+  testRun: (label: string) => request<TestRunDetail>(`/api/merchant-data/lab-runs/${encodeURIComponent(label)}`),
   testRuns: (merchant_id?: string, before?: string) => request<TestRunsList>(`/api/merchant-data/lab-runs${qs({ merchant_id, before, limit: 25 })}`),
   createTestRun: (merchantId: string, input: TestRunInput) => request<{ run: TestRun; link: string }>(`/api/merchants/${merchantId}/lab-runs`, { method: "POST", body: JSON.stringify(input) }),
   closeTestRun: (label: string) => request<{ run: TestRun }>(`/api/merchant-lab-runs/${encodeURIComponent(label)}/close`, { method: "POST", body: "{}" }),
@@ -145,6 +161,7 @@ export const merchant = {
   acceptInvite: (token: string, name: string, password: string) => mreq<{ ok: true }>(`/m/api/invites/${encodeURIComponent(token)}/accept`, { method: "POST", body: JSON.stringify({ name, password, accept_terms: true }) }),
   overview: (mode: Mode, days = 7) => mreq<Overview>(`/m/api/overview${qs({ mode, days })}`),
   visits: (p: { mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; before?: string; limit?: number }) => mreq<{ visits: VisitRow[] }>(`/m/api/visits${qs(p)}`),
+  testRun: (label: string) => mreq<TestRunDetail>(`/m/api/lab-runs/${encodeURIComponent(label)}`),
   testRuns: (before?: string) => mreq<TestRunsList>(`/m/api/lab-runs${qs({ before, limit: 25 })}`),
   createTestRun: (input: TestRunInput) => mreq<{ run: TestRun; link: string }>("/m/api/lab-runs", { method: "POST", body: JSON.stringify(input) }),
   closeTestRun: (label: string) => mreq<{ run: TestRun }>(`/m/api/lab-runs/${encodeURIComponent(label)}/close`, { method: "POST", body: "{}" }),

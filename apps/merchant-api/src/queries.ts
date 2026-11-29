@@ -49,13 +49,14 @@ export async function overview(tx: MerchantTx, s: Scope, days: number) {
   return { days, totals: { ...totals!, agent_share: totals!.visits ? totals!.agent_visits / totals!.visits : 0 }, drivers, agents, funnel, daily, orders };
 }
 
-export interface VisitFilters { driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; labPrefix?: string; labLabel?: string; before?: string; limit?: number; activeSinceMs?: number }
+export interface VisitFilters { driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; labPrefix?: string; labLabel?: string; /** Merchant view: only runs the merchant created itself. */ ownRunsOnly?: boolean; before?: string; limit?: number; activeSinceMs?: number }
 
 export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   return tx`
     SELECT v.visit_id, v.merchant_id, m.company, v.livemode, v.first_at, v.last_at, v.settled, v.probability, v.bucket, v.type,
            v.agent, v.proven, v.driver, v.handover, v.page_count, v.reached_checkout, v.reached_pay, v.lab_label, v.lab_verified,
+           EXISTS (SELECT 1 FROM merchant_lab_runs r WHERE r.label = v.lab_label AND r.merchant_id = v.merchant_id AND r.created_by_kind = 'merchant') AS lab_by_merchant,
            (SELECT count(*)::int FROM jsonb_array_elements(coalesce(v.summary->'checks', '[]'::jsonb)) c WHERE c->>'status' = 'mismatch') AS checks_failed,
            (SELECT count(*)::int FROM jsonb_array_elements(coalesce(v.summary->'checks', '[]'::jsonb)) c WHERE c->>'status' IN ('match', 'mismatch')) AS checks_compared,
            v.summary->'network' AS network, v.summary->>'userAgent' AS user_agent, v.summary->'paths' AS paths,
@@ -68,6 +69,7 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
       ${f.labOnly ? tx`AND v.lab_label IS NOT NULL` : tx``}
       ${f.labPrefix ? tx`AND v.lab_verified AND starts_with(v.lab_label, ${f.labPrefix})` : tx``}
       ${f.labLabel ? tx`AND v.lab_verified AND v.lab_label = ${f.labLabel}` : tx``}
+      ${f.ownRunsOnly && (f.labPrefix || f.labLabel) ? tx`AND EXISTS (SELECT 1 FROM merchant_lab_runs r WHERE r.label = v.lab_label AND r.merchant_id = v.merchant_id AND r.created_by_kind = 'merchant')` : tx``}
       ${f.before ? tx`AND v.last_at < ${new Date(f.before)}` : tx``}
       ${f.activeSinceMs ? tx`AND v.last_at >= ${new Date(Date.now() - f.activeSinceMs)}` : tx``}
     ORDER BY v.last_at DESC LIMIT ${limit}`;
@@ -81,6 +83,9 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
     SELECT a.assessment_id, a.merchant_id, m.company, a.livemode, a.order_id, a.amount, a.currency, a.visit_id, a.final, a.token_status,
            a.created_at, a.updated_at, a.response->>'driver' AS driver, a.decision,
            (a.response->>'score')::float AS score, a.response->'agent' AS agent,
+           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified AND v.lab_label LIKE 'm.%') AS test_run,
+           EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
+                   WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant,
            (SELECT f.outcome FROM feedback f WHERE f.assessment_id = a.assessment_id ORDER BY f.created_at DESC LIMIT 1) AS outcome
     FROM assessments a JOIN merchants m USING (merchant_id)
     WHERE a.livemode = ${s.livemode} ${merchantFilter(tx, s, "a.merchant_id")}
@@ -92,7 +97,10 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
 
 export async function getOrder(tx: MerchantTx, s: Scope, assessmentId: string) {
   const [a] = await tx`
-    SELECT a.assessment_id, a.merchant_id, m.company, a.visit_id, a.token_status, a.header_count, a.server_ms, a.response, a.final, a.created_at
+    SELECT a.assessment_id, a.merchant_id, m.company, a.visit_id, a.token_status, a.header_count, a.server_ms, a.response, a.final, a.created_at,
+           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified AND v.lab_label LIKE 'm.%') AS test_run,
+           EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
+                   WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant
     FROM assessments a JOIN merchants m USING (merchant_id)
     WHERE a.assessment_id = ${assessmentId} AND a.livemode = ${s.livemode} ${merchantFilter(tx, s, "a.merchant_id")}`;
   if (!a) return null;

@@ -8,7 +8,8 @@ import { randomString } from "../ids.js";
 import { overview, listVisits, listOrders, getOrder, type Scope } from "../queries.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
+import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
+import { closeLabRun, createLabRun, getLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
  * Internal admin API — only for admin-api, never routed by nginx. admin-api authenticates the
@@ -252,6 +253,11 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const limit = Math.min(Math.max(Number(q.limit) || 25, 1), 200);
     const runs = await tx((t) => listLabRuns(t, s.merchantId, deps.config.labLinkSecret ?? "", { limit, before: q.before }));
     return reply.send({ enabled: Boolean(deps.config.labLinkSecret), agents: LAB_RUN_AGENTS, runs, next_before: nextBefore(runs, limit) });
+  });
+  app.get<{ Params: { label: string } }>("/internal/merchant-lab-runs/:label", async (request, reply) => {
+    if (!MERCHANT_LAB_LABEL_RE.test(request.params.label)) return notFound(reply);
+    const out = await tx((t) => getLabRun(t, null, request.params.label, deps.config.labLinkSecret ?? "", "admin", true));
+    return out ? reply.send(out) : notFound(reply);
   });
   app.post<{ Params: { id: string } }>("/internal/merchants/:id/lab-runs", async (request, reply) => {
     if (!MERCHANT_RE.test(request.params.id)) return notFound(reply);

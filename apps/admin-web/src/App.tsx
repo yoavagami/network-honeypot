@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { DetectionOverviewPage } from "./pages/DetectionOverviewPage.js";
+import { TestRunsPage, TestRunPage } from "./pages/TestRunsPage.js";
 import { AuthProvider, useAuth } from "./hooks/useAuth.js";
 import { Layout } from "./components/Layout.js";
 import { LoginPage } from "./pages/LoginPage.js";
@@ -26,7 +27,7 @@ import { MerchantsPage, MerchantTrafficPage, MerchantTrafficVisitPage, MerchantT
 import { TrainingDataPage } from "./pages/TrainingDataPage.js";
 import {
   MerchantAuthProvider, RequireMerchant, MerchantLayout, MerchantLoginPage, MerchantInvitePage, MerchantOverviewPage, MerchantLivePage,
-  MerchantVisitsPage, MerchantVisitPage, MerchantOrdersPage, MerchantOrderPage, MerchantIntegrationPage, MerchantSettingsPage,
+  MerchantVisitsPage, MerchantVisitPage, MerchantOrdersPage, MerchantTestRunsPage, MerchantTestRunPage, MerchantOrderPage, MerchantIntegrationPage, MerchantSettingsPage,
 } from "./pages/MerchantPortal.js";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -59,6 +60,8 @@ function MerchantRoutes() {
           <Route path="visits/:id" element={<MerchantVisitPage />} />
           <Route path="orders" element={<MerchantOrdersPage />} />
           <Route path="orders/:id" element={<MerchantOrderPage />} />
+          <Route path="test-runs" element={<MerchantTestRunsPage />} />
+          <Route path="test-runs/:label" element={<MerchantTestRunPage />} />
           <Route path="integration" element={<MerchantIntegrationPage />} />
           <Route path="settings" element={<MerchantSettingsPage />} />
         </Route>
@@ -125,6 +128,8 @@ function AdminApp() {
           <Route path="merchants" element={<MerchantsPage />} />
           <Route path="merchant-traffic" element={<MerchantTrafficPage />} />
           <Route path="training-data" element={<TrainingDataPage />} />
+          <Route path="test-runs" element={<TestRunsPage />} />
+          <Route path="test-runs/:label" element={<TestRunPage />} />
           <Route path="merchant-traffic/visits/:id" element={<MerchantTrafficVisitPage />} />
           <Route path="merchant-traffic/orders/:id" element={<MerchantTrafficOrderPage />} />
           <Route
