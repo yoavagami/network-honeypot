@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
  *   - uhoney.track(name, { orderId }) for pay_clicked and the other checkout events
  *   - test runs: ?lab= kept in sessionStorage and the first-party cookie uhoney_lab, sent on every beacon
  */
-export const TAG_VERSION = "1.1.0";
+export const TAG_VERSION = "1.2.0";
 
 const APP_JS = fileURLToPath(new URL("../../honeypot/static/app.js", import.meta.url));
 
@@ -27,7 +27,7 @@ export const PATCHES: Array<{ name: string; find: string; replace: string; all?:
   { name: "page-id", find: "var PL = SERVER_PL;", replace: "SERVER_PL = null; var PL = __UH.pl;" },
   { name: "beacon-body", find: "JSON.stringify({ v: 1, sdk: SDK, kind: kind,", replace: "JSON.stringify({ site_key: __UH.key, session_token: __UH.token() || undefined, lab: __UH.lab() || undefined, v: 1, sdk: SDK, kind: kind," },
   // Merchant URLs can carry personal data in query strings: send the path only.
-  { name: "path-only", find: "path: location.pathname + location.search", replace: "path: location.pathname", all: true },
+  { name: "path-only", find: "location.pathname + location.search", replace: "location.pathname", all: true },
   { name: "no-cookies", find: 'credentials: "same-origin"', replace: 'credentials: "omit"', all: true },
   { name: "start", find: 'if (document.readyState === "complete") start();\n  else window.addEventListener("load", start);', replace: '__UH.ready(function () { if (document.readyState === "complete") start(); else window.addEventListener("load", start); });' },
 ];

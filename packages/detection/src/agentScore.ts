@@ -162,6 +162,11 @@ const AGENT_KIND: Record<string, AgentType> = {
   "google-user-triggered-fetchers": "user_triggered_fetcher",
 };
 
+/** Attribute-only agent markers (the page script's KNOWN_ARTIFACT_ATTRS). */
+const KNOWN_ARTIFACT_ATTRS: Record<string, string> = {
+  "data-perplexity-controlled-tab-indicator": "perplexity-comet",
+};
+
 const KNOWN_ARTIFACT_AGENT: Record<string, string> = {
   "claude-in-chrome": "claude-in-chrome",
   "perplexity-comet": "perplexity-comet",
@@ -234,10 +239,18 @@ export function scoreVisit(v: VisitEvidence): AgentScore {
     return finish(isAi ? 0.99 : 0.02, type, verified.agent, true, reasons, extras);
   }
   const artifacts = [...fps, ...bs].flatMap((d) => (Array.isArray(d.artifacts) ? d.artifacts : []));
-  const known = artifacts.find((a: any) => a?.known);
+  // Markers an agent adds as an attribute only (no id or class). Page scripts before SDK 1.2.4 didn't
+  // flag them, but recorded them among the elements added to the page, so look there too.
+  const attrMarker = [...fps, ...bs]
+    .flatMap((d) => (Array.isArray(d.foreign?.items) ? d.foreign.items : []))
+    .map((it: any) => ({ it, attr: Array.isArray(it?.attrs) ? it.attrs.find((a: unknown) => typeof a === "string" && KNOWN_ARTIFACT_ATTRS[a]) : undefined }))
+    .find((x) => x.attr);
+  const known = artifacts.find((a: any) => a?.known)
+    ?? (attrMarker ? { known: KNOWN_ARTIFACT_ATTRS[attrMarker.attr as string], attr: attrMarker.attr, tag: attrMarker.it.tag } : undefined);
   if (known) {
     const agent = KNOWN_ARTIFACT_AGENT[known.known] ?? known.known;
-    add("agent_dom_marker", W.agent_dom_marker, `the page contained #${known.id}, injected by ${agent} while it controlled the browser`);
+    const what = known.id ? `#${known.id}` : known.attr ? `an element marked ${known.attr}` : `a ${known.tag ?? "page"} element`;
+    add("agent_dom_marker", W.agent_dom_marker, `the page contained ${what}, injected by ${agent} while it controlled the browser`);
     return finish(0.98, "in_browser_agent", agent, true, reasons, extras);
   }
   const probeHit = (v.client.probes ?? []).flatMap((p) => (Array.isArray(p?.hits) ? p.hits : [])).find((h: any) => h && typeof h.agent === "string");
@@ -397,7 +410,7 @@ export function scoreVisit(v: VisitEvidence): AgentScore {
   const unbound = v.client.unboundBeacons ?? 0;
   if (unbound > 0) add("beacon_unbound", W.beacon_unbound, `${unbound} page-script beacon${unbound === 1 ? "" : "s"} claimed page loads this visitor was never served — forged or replayed telemetry, left out of the score`);
   const unknownArtifacts = artifacts.filter((a: any) => !a?.known);
-  if (unknownArtifacts.length) add("agent_like_dom", W.agent_like_dom, `page elements injected with agent-like names: ${unknownArtifacts.slice(0, 3).map((a: any) => `${a.tag}#${a.id || a.cls}`).join(", ")}`);
+  if (unknownArtifacts.length) add("agent_like_dom", W.agent_like_dom, `page elements injected with agent-like names: ${unknownArtifacts.slice(0, 3).map((a: any) => (a.attr && !a.id && !a.cls ? `${a.tag}[${a.attr}]` : `${a.tag}#${a.id || a.cls}`)).join(", ")}`);
 
   // ---------------------------------------------------------------- behavior
   if (bs.length) {

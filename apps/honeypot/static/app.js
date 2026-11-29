@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var ENDPOINT = "/api/v1/rum";
-  var SDK = "1.2.3";
+  var SDK = "1.2.4";
   var T0 = performance.now();
   // The server mints a page-load id per HTML response (rendering ladder). Without one we send
   // pl: null rather than inventing an id: the server only trusts ids it served to this visitor.
@@ -24,12 +24,12 @@
   }
   function short(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) : s; }
   var probeSends = 0, MAX_PROBE_SENDS = 4;
-  function send(kind, data, useBeacon) {
+  function send(kind, data, useBeacon, o) {
     // Probe beacons have their own small budget so they never starve fp/behavior (and vice versa).
     if (kind === "probe") { if (probeSends >= MAX_PROBE_SENDS) return; probeSends++; }
     else { if (sends >= MAX_SENDS) return; sends++; }
     var body;
-    try { body = JSON.stringify({ v: 1, sdk: SDK, kind: kind, pl: PL, path: location.pathname + location.search, t: now(), data: data }); } catch (e) { return; }
+    try { body = JSON.stringify({ v: 1, sdk: SDK, kind: kind, pl: o ? o.pl : PL, path: o ? o.path : location.pathname + location.search, t: o ? o.t : now(), data: data }); } catch (e) { return; }
     try {
       if (useBeacon && navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, body)) return;
       fetch(ENDPOINT, { method: "POST", body: body, keepalive: true, credentials: "same-origin", headers: { "Content-Type": "text/plain" } }).catch(function () {});
@@ -44,6 +44,12 @@
     "claude-agent-animation-styles": "claude-in-chrome",
     "pplx-agent-overlay-stop-button": "perplexity-comet"
   };
+  // Markers an agent adds as an attribute on an element with no id or class. Comet's local controlled
+  // tab adds <div data-perplexity-controlled-tab-indicator aria-hidden inert> to <html> right after load.
+  var KNOWN_ARTIFACT_ATTRS = {
+    "data-perplexity-controlled-tab-indicator": "perplexity-comet"
+  };
+  var AGENT_ATTR = /^data-(perplexity|pplx|claude|anthropic|openai|chatgpt|atlas|gemini|mariner|browser-?use|stagehand|browserbase|manus|genspark|nova-act)/i;
   var AGENT_WORDS = /claude|anthropic|pplx|perplexity|comet|openai|chatgpt|atlas|gemini|mariner|copilot|browser-?use|stagehand|browserbase|operator|manus|genspark|nova-act|agent/i;
   var artifacts = [];
   var foreign = [];
@@ -55,16 +61,26 @@
   }
   function checkArtifact(el, how) {
     if (!el || el.nodeType !== 1 || el.id === "hp-probe" || el.id === "hp-decoy") return;
+    if (artifactSeen && artifactSeen.has(el)) return;
     var id = el.id || "";
     var known = KNOWN_ARTIFACTS[id];
     var cls = typeof el.className === "string" ? el.className : "";
-    if (known || AGENT_WORDS.test(id) || AGENT_WORDS.test(cls) || AGENT_WORDS.test(el.tagName)) {
-      if (artifacts.length < 30) { var d = describe(el); d.t = now(); d.how = how; d.known = known || null; artifacts.push(d); }
+    var attr = null;
+    if (el.attributes) for (var a = 0; a < el.attributes.length && a < 20; a++) {
+      var an = el.attributes[a].name;
+      if (KNOWN_ARTIFACT_ATTRS[an]) { attr = an; known = known || KNOWN_ARTIFACT_ATTRS[an]; break; }
+      if (!attr && AGENT_ATTR.test(an)) attr = an;
+    }
+    if (known || attr || AGENT_WORDS.test(id) || AGENT_WORDS.test(cls) || AGENT_WORDS.test(el.tagName)) {
+      if (artifactSeen) artifactSeen.add(el);
+      if (artifacts.length < 30) { var d = describe(el); d.t = now(); d.how = how; d.known = known || null; if (attr) d.attr = attr; artifacts.push(d); }
       if (known) { behaviorDirty = true; flush(false); }
     }
   }
+  var artifactSeen = typeof WeakSet === "function" ? new WeakSet() : null;
   function initialScan() {
     for (var id in KNOWN_ARTIFACTS) { var el = document.getElementById(id); if (el) checkArtifact(el, "initial"); }
+    for (var an in KNOWN_ARTIFACT_ATTRS) safe(function () { var els = document.querySelectorAll("[" + an + "]"); for (var q = 0; q < els.length && q < 5; q++) checkArtifact(els[q], "initial"); });
     var all = document.querySelectorAll("[id],[class]");
     for (var i = 0; i < all.length && i < 2000; i++) checkArtifact(all[i], "initial");
   }
@@ -108,7 +124,10 @@
     focus: 0, blur: 0, visibility: [], resizes: 0, selections: 0, contextMenus: 0
   };
   var lastMove = null, lastMoveAt = 0, movesWindow = [], lastKeyAt = 0, lastPointerDown = null, lastMouseDown = null;
-  function touch() { if (b.firstInteraction === null) b.firstInteraction = now(); behaviorDirty = true; }
+  function touch() {
+    if (b.firstInteraction === null) { b.firstInteraction = now(); setTimeout(function () { flush(false); }, 3000); }
+    behaviorDirty = true;
+  }
   function on(target, type, fn) { safe(function () { target.addEventListener(type, function (e) { safe(function () { fn(e); }); }, { capture: true, passive: true }); }); }
 
   on(document, "mousemove", function (e) {
@@ -202,9 +221,27 @@
   on(document, "visibilitychange", function () {
     if (b.visibility.length < 20) b.visibility.push([now(), document.visibilityState]);
     behaviorDirty = true;
-    if (document.visibilityState === "hidden") flush(true);
+    if (document.visibilityState === "hidden") { keepPending(); flush(true); }
   });
-  on(window, "pagehide", function () { flush(true); });
+  on(window, "pagehide", function () { keepPending(); flush(true); });
+  // Some agent-controlled tabs drop the beacon sent while a page unloads (seen with Comet's local
+  // controlled tab: no leave-page beacon on 8 of 10 pages). Keep the last summary in sessionStorage;
+  // the next page in this tab sends it under the old page's id. Scoring keeps the latest report per
+  // page, so a summary that arrives twice counts once.
+  var PENDING = "uh_pending_behavior";
+  function keepPending() {
+    if (!behaviorDirty || !PL) return;
+    safe(function () { sessionStorage.setItem(PENDING, JSON.stringify({ pl: PL, t: now(), path: location.pathname + location.search, data: behaviorSnapshot() })); });
+  }
+  function sendPending() {
+    safe(function () {
+      var raw = sessionStorage.getItem(PENDING);
+      if (!raw) return;
+      sessionStorage.removeItem(PENDING);
+      var p = JSON.parse(raw);
+      if (p && p.pl && p.pl !== PL && p.data && raw.length < 60000) send("behavior", p.data, false, { pl: p.pl, t: p.t, path: p.path });
+    });
+  }
 
   function behaviorSnapshot() {
     return {
@@ -485,7 +522,7 @@
     setTimeout(function () { if (probe.hits.length || probe.overlays.length) send("probe", { hits: probe.hits, overlays: probe.overlays, final: true }, false); }, 10000);
   }
 
-  function start() { startProbes(); setTimeout(collect, 1200); }
+  function start() { sendPending(); startProbes(); setTimeout(collect, 1200); }
   if (document.readyState === "complete") start();
   else window.addEventListener("load", start);
 })();
