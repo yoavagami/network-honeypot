@@ -192,7 +192,8 @@ export function registerDashboard(app: FastifyInstance, deps: Deps) {
 
   app.get("/m/api/orders", async (request, reply) => {
     const q = request.query as Record<string, string>;
-    const orders = await scoped(request, (tx, s) => listOrders(tx, s, { decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 }));
+    // "Test runs only": orders from runs this merchant created (never uHoney's own runs on its site).
+    const orders = await scoped(request, (tx, s) => listOrders(tx, s, { labOnly: q.lab === "1", ownRunsOnly: true, decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 }));
     return reply.send({ orders: orders.map((o: any) => merchantOrderView(o)) });
   });
 

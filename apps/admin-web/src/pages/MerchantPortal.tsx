@@ -305,12 +305,15 @@ export function MerchantVisitPage() {
 export function MerchantOrdersPage() {
   const { mode } = useMerchant();
   const [decision, setDecision] = useState("");
-  const { data, error } = useLoad<{ orders: OrderRow[] }>(() => merchant.orders({ mode, decision: decision || undefined }), [mode, decision]);
+  const [testOnly, setTestOnly] = useState(false);
+  const { data, error } = useLoad<{ orders: OrderRow[] }>(() => merchant.orders({ mode, decision: decision || undefined, lab: testOnly ? "1" : undefined }), [mode, decision, testOnly]);
   return (
     <div>
       <div className="toolbar">
         <h1 style={{ marginRight: "auto" }}>Orders assessed at Pay</h1>
         <select value={decision} onChange={(e) => setDecision(e.target.value)} aria-label="Decision"><option value="">Any decision</option><option value="allow">allow</option><option value="confirm">confirm</option><option value="block">block</option></select>
+        <label className="small"><input type="checkbox" checked={testOnly} onChange={(e) => setTestOnly(e.target.checked)} /> Test runs only</label>
+        <Link to="/m/test-runs" className="small">Test runs →</Link>
       </div>
       {error && <div className="banner warn">{error}</div>}
       <div className="panel">{data ? <OrdersTable orders={data.orders} base="/m" mode={mode} /> : !error && <p className="muted">Loading…</p>}</div>

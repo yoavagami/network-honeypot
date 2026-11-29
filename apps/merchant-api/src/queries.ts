@@ -12,7 +12,7 @@ const AGENT_DRIVERS = ["agent", "agent_then_human", "human_then_agent", "mixed"]
 const merchantFilter = (tx: MerchantTx, s: Scope, col = "merchant_id") => (s.merchantId ? tx`AND ${tx(col)} = ${s.merchantId}` : tx``);
 
 /** Test-run filter shared by lists and the overview: visits from a signed run (typed ?lab= labels don't count), or one run's visits. */
-export interface LabFilter { labOnly?: boolean; labLabel?: string }
+export interface LabFilter { labOnly?: boolean; labLabel?: string; /** Merchant view: only runs the merchant created. */ ownRunsOnly?: boolean }
 const visitLabFilter = (tx: MerchantTx, f: LabFilter, alias?: string) => {
   const c = (col: string) => tx(alias ? `${alias}.${col}` : col);
   if (f.labLabel) return tx`AND ${c("lab_verified")} AND ${c("lab_label")} = ${f.labLabel}`;
@@ -21,7 +21,10 @@ const visitLabFilter = (tx: MerchantTx, f: LabFilter, alias?: string) => {
 };
 /** The same filter for an assessment (order), through the visit it came from. */
 const orderLabFilter = (tx: MerchantTx, f: LabFilter, visitCol: string) =>
-  f.labOnly || f.labLabel ? tx`AND EXISTS (SELECT 1 FROM merchant_visits lv WHERE lv.visit_id = ${tx(visitCol)} ${visitLabFilter(tx, f, "lv")})` : tx``;
+  f.labOnly || f.labLabel
+    ? tx`AND EXISTS (SELECT 1 FROM merchant_visits lv WHERE lv.visit_id = ${tx(visitCol)} ${visitLabFilter(tx, f, "lv")}
+        ${f.ownRunsOnly ? tx`AND EXISTS (SELECT 1 FROM merchant_lab_runs r WHERE r.label = lv.lab_label AND r.merchant_id = lv.merchant_id AND r.created_by_kind = 'merchant')` : tx``})`
+    : tx``;
 
 export async function overview(tx: MerchantTx, s: Scope, days: number, lab: LabFilter = {}) {
   const since = new Date(Date.now() - days * 86400_000);

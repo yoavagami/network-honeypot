@@ -488,6 +488,10 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(order.test_run).toBe(run.label);
     expect(order).not.toHaveProperty("test_run_by_merchant");
     expect((await dash(A, "GET", "/m/api/orders?mode=test")).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
+    const mLab = (await dash(A, "GET", "/m/api/orders?mode=test&lab=1")).json().orders;
+    expect(mLab.map((o: any) => o.order_id)).toContain("ord_mrun_1");
+    expect(mLab.every((o: any) => o.test_run)).toBe(true);
+    expect(mLab.length).toBeLessThan((await dash(A, "GET", "/m/api/orders?mode=test")).json().orders.length);
     expect((await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
     // "Test runs only" / one run filters orders and the overview, not just the visit list.
     const allOrders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders;
