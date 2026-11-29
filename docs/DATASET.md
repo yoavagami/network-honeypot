@@ -2,6 +2,8 @@
 
 *Last updated: 2026-11-29 · Phase 1 (keep, label, feature, export)*
 
+**Using the data** (what's in S3, how to download, every column): [`infrastructure/dataset/README.md`](../infrastructure/dataset/README.md). This page is the technical design.
+
 Everything needed to train a model (LightGBM now, sequence models later) on uHoney's visits:
 labelled test runs of AI agents and humans, plus the honeypot's own traffic.
 

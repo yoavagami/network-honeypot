@@ -161,6 +161,11 @@ def main():
     }
     with open(os.path.join(out_dir, "manifest.json"), "w") as fh:
         json.dump(manifest, fh, indent=2)
+    # The dataset explains itself: the README ships with every snapshot.
+    readme = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+    if os.path.exists(readme):
+        with open(readme) as src, open(os.path.join(out_dir, "README.md"), "w") as dst:
+            dst.write(src.read())
 
     bucket = os.environ.get("DATASET_BUCKET")
     if bucket:
