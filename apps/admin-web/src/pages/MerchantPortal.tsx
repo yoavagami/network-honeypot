@@ -7,6 +7,8 @@ import { VisitDetailBody } from "../components/VisitDetail.js";
 import { ChecklistView, fmtTime, ModeToggle, OrdersTable, OverviewPanels, VisitsTable, MerchantVisitHeader, BUCKET_OPTIONS } from "../components/MerchantViews.js";
 import { OrderDetailView } from "./MerchantsAdmin.js";
 import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
+import { TestRunDetailView } from "../components/TestRunDetail.js";
+import type { TestRunDetail } from "../merchantApi.js";
 import { moreLabel, usePaged } from "../hooks/usePaged.js";
 
 const VISITS_PAGE = 50;
@@ -45,6 +47,7 @@ const NAV = [
   { to: "/m/live", label: "Live" },
   { to: "/m/visits", label: "Visits" },
   { to: "/m/orders", label: "Orders" },
+  { to: "/m/test-runs", label: "Test runs" },
   { to: "/m/integration", label: "Integration" },
   { to: "/m/settings", label: "Settings" },
 ];
@@ -210,13 +213,10 @@ export function MerchantLivePage() {
   );
 }
 
-export function MerchantVisitsPage() {
-  const { mode, me } = useMerchant();
-  const [driver, setDriver] = useState("");
-  const [agentsOnly, setAgentsOnly] = useState(false);
-  const [bucket, setBucket] = useState("");
-  const [testOnly, setTestOnly] = useState(false);
-  const [run, setRun] = useState<string | null>(null);
+/** Test runs: the runs this merchant created, each with its visits, orders and result. */
+export function MerchantTestRunsPage() {
+  const { me } = useMerchant();
+  const navigate = useNavigate();
   const [hosts, setHosts] = useState<string[]>([]);
   useEffect(() => { merchant.domains().then((d) => setHosts(d.domains.map((x) => x.host))).catch(() => {}); }, []);
   const canCreate = me?.user.role === "owner" || me?.user.role === "developer";
@@ -226,6 +226,38 @@ export function MerchantVisitsPage() {
     close: canCreate ? (label) => merchant.closeTestRun(label) : undefined,
     hosts,
   }), [canCreate, hosts]);
+  return (
+    <div>
+      <h1>Test runs</h1>
+      <TestRunsPanel source={source} hideTitle onPick={(label) => label && navigate(`/m/test-runs/${encodeURIComponent(label)}`)}
+        createHint={canCreate ? undefined : "Owners and developers can create test runs; you can see them."} />
+    </div>
+  );
+}
+
+export function MerchantTestRunPage() {
+  const { label = "" } = useParams();
+  const [d, setD] = useState<TestRunDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { merchant.testRun(label).then(setD).catch((e) => setError(errText(e))); }, [label]);
+  return (
+    <div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Test run <span className="mono" style={{ fontSize: "1rem" }}>{label.split(".").slice(2).join(".")}</span></h1><Link to="/m/test-runs">← Test runs</Link></div>
+      {error && <div className="banner warn">{error}</div>}
+      {d ? <TestRunDetailView d={d} visitBase="/m" /> : !error && <p className="muted">Loading…</p>}
+    </div>
+  );
+}
+
+export function MerchantVisitsPage() {
+  const { mode } = useMerchant();
+  const [params, setParams] = useSearchParams();
+  const [driver, setDriver] = useState("");
+  const [agentsOnly, setAgentsOnly] = useState(false);
+  const [bucket, setBucket] = useState("");
+  const [testOnly, setTestOnly] = useState(false);
+  const run = params.get("run");
+  const setRun = (v: string | null) => { const p = new URLSearchParams(params); if (v) p.set("run", v); else p.delete("run"); setParams(p); };
   const paged = usePaged<VisitRow>(
     (before) => merchant.visits({ mode, driver: driver || undefined, agents: agentsOnly ? "1" : undefined, bucket: bucket || undefined, lab: testOnly ? "1" : undefined, run: run ?? undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
     (v) => v.last_at, VISITS_PAGE, [mode, driver, agentsOnly, bucket, testOnly, run],
@@ -235,8 +267,6 @@ export function MerchantVisitsPage() {
   const visits = paged.rows?.map((v) => ({ ...v, lab_label: v.test_run ?? null, lab_verified: true }));
   return (
     <div>
-      <TestRunsPanel source={source} selected={run ?? undefined} onPick={setRun}
-        createHint={canCreate ? undefined : "Owners and developers can create test runs; you can see them."} />
       <div className="toolbar">
         <h1 style={{ marginRight: "auto" }}>Visits{run ? <span className="muted small"> · test run <span className="mono">{run.split(".").slice(2).join(".")}</span> <button type="button" className="small" onClick={() => setRun(null)}>Show all</button></span> : null}</h1>
         <select value={driver} onChange={(e) => setDriver(e.target.value)} aria-label="Driven by">
@@ -245,6 +275,7 @@ export function MerchantVisitsPage() {
         <select value={bucket} onChange={(e) => setBucket(e.target.value)} aria-label="Recommendation">{BUCKET_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <label className="small"><input type="checkbox" checked={agentsOnly} onChange={(e) => setAgentsOnly(e.target.checked)} /> Agents only</label>
         <label className="small"><input type="checkbox" checked={testOnly} onChange={(e) => setTestOnly(e.target.checked)} /> Test runs only</label>
+        <Link to="/m/test-runs" className="small">Test runs →</Link>
       </div>
       {error && <div className="banner warn">{error}</div>}
       <div className="panel">
@@ -274,12 +305,15 @@ export function MerchantVisitPage() {
 export function MerchantOrdersPage() {
   const { mode } = useMerchant();
   const [decision, setDecision] = useState("");
-  const { data, error } = useLoad<{ orders: OrderRow[] }>(() => merchant.orders({ mode, decision: decision || undefined }), [mode, decision]);
+  const [testOnly, setTestOnly] = useState(false);
+  const { data, error } = useLoad<{ orders: OrderRow[] }>(() => merchant.orders({ mode, decision: decision || undefined, lab: testOnly ? "1" : undefined }), [mode, decision, testOnly]);
   return (
     <div>
       <div className="toolbar">
         <h1 style={{ marginRight: "auto" }}>Orders assessed at Pay</h1>
         <select value={decision} onChange={(e) => setDecision(e.target.value)} aria-label="Decision"><option value="">Any decision</option><option value="allow">allow</option><option value="confirm">confirm</option><option value="block">block</option></select>
+        <label className="small"><input type="checkbox" checked={testOnly} onChange={(e) => setTestOnly(e.target.checked)} /> Test runs only</label>
+        <Link to="/m/test-runs" className="small">Test runs →</Link>
       </div>
       {error && <div className="banner warn">{error}</div>}
       <div className="panel">{data ? <OrdersTable orders={data.orders} base="/m" mode={mode} /> : !error && <p className="muted">Loading…</p>}</div>

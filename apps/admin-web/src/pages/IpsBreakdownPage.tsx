@@ -18,8 +18,8 @@ export function IpsBreakdownPage() {
   return (
     <div>
       <div className="toolbar">
-        <Link to="/" className="muted" style={{ marginRight: "auto" }}>
-          ← Overview
+        <Link to="/honeypot" className="muted" style={{ marginRight: "auto" }}>
+          ← Honeypot overview
         </Link>
         <select value={range} onChange={(e) => setParams({ range: e.target.value })}>
           {RANGES.map((r) => (
@@ -47,7 +47,7 @@ export function IpsBreakdownPage() {
           </thead>
           <tbody>
             {rows?.map((r) => (
-              <tr key={r.ipHash} onClick={() => navigate(`/requests?ip_hash=${r.ipHash}`)} style={{ cursor: "pointer" }}>
+              <tr key={r.ipHash} onClick={() => navigate(`/honeypot/requests?ip_hash=${r.ipHash}`)} style={{ cursor: "pointer" }}>
                 <td className="mono" title={r.ipHash}>
                   {r.latestIpRaw ?? <span className="muted">redacted (hash only)</span>}
                 </td>

@@ -29,7 +29,7 @@ export function ActorsPage() {
           </thead>
           <tbody>
             {actors.map((a) => (
-              <tr key={a.actorId} onClick={() => navigate(`/actors/${a.actorId}`)}>
+              <tr key={a.actorId} onClick={() => navigate(`/honeypot/actors/${a.actorId}`)}>
                 <td className="mono">{a.actorId.slice(0, 8)}</td>
                 <td>{a.confidence}</td>
                 <td>

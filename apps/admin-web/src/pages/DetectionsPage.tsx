@@ -35,7 +35,7 @@ export function DetectionsPage() {
             {detections.map((d) => (
               <tr key={d.detectionId}>
                 <td>{d.detectionType}</td>
-                <td className="mono" onClick={() => navigate(`/actors/${d.actorId}`)}>
+                <td className="mono" onClick={() => navigate(`/honeypot/actors/${d.actorId}`)}>
                   {d.actorId.slice(0, 8)}
                 </td>
                 <td>{(Number(d.confidence) * 100).toFixed(0)}%</td>

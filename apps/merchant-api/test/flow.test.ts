@@ -484,16 +484,51 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     // uHoney's own lab label stays hidden from the merchant.
     expect((await dash(A, "GET", "/m/api/visits")).json().visits.some((v: any) => v.test_run === "claude-chrome-uchoco-1")).toBe(false);
     const order = (await dash(A, "GET", `/m/api/orders/${as!.assessment_id}?mode=test`)).json();
+    // Orders from a test run say so: the merchant sees its own run; the admin sees every run.
+    expect(order.test_run).toBe(run.label);
+    expect(order).not.toHaveProperty("test_run_by_merchant");
+    expect((await dash(A, "GET", "/m/api/orders?mode=test")).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
+    const mLab = (await dash(A, "GET", "/m/api/orders?mode=test&lab=1")).json().orders;
+    expect(mLab.map((o: any) => o.order_id)).toContain("ord_mrun_1");
+    expect(mLab.every((o: any) => o.test_run)).toBe(true);
+    expect(mLab.length).toBeLessThan((await dash(A, "GET", "/m/api/orders?mode=test")).json().orders.length);
+    expect((await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
+    // "Test runs only" / one run filters orders and the overview, not just the visit list.
+    const allOrders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders;
+    const labOrders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test&lab=1`)).json().orders;
+    expect(labOrders.length).toBeGreaterThan(0);
+    expect(labOrders.length).toBeLessThan(allOrders.length);
+    expect(labOrders.every((o: any) => o.test_run)).toBe(true);
+    expect((await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test&run=${run.label}`)).json().orders.map((o: any) => o.order_id)).toEqual(["ord_mrun_1"]);
+    const ovAll = (await internal("GET", `/internal/overview?merchant_id=${A.id}&mode=test`)).json();
+    const ovRun = (await internal("GET", `/internal/overview?merchant_id=${A.id}&mode=test&run=${run.label}`)).json();
+    const runVisitCount = (await internal("GET", `/internal/visits?merchant_id=${A.id}&mode=test&run=${run.label}`)).json().visits.length;
+    expect(ovRun.totals.visits).toBe(runVisitCount);
+    expect(ovRun.totals.visits).toBeLessThan(ovAll.totals.visits);
+    expect(ovRun.orders.assessed).toBe(1);
     expect(order.feedback).toEqual([expect.objectContaining({ outcome: "confirmed_agent", source: "lab", note: `Lab run ${run.label}`, actor: "uHoney" })]);
 
-    // A uHoney admin creates a manual (human) run for the merchant; both sides see every run.
+    // A uHoney admin creates a manual (human) run for the merchant; the admin sees every run, the
+    // merchant only the runs it created.
     const ar = await internal("POST", `/internal/merchants/${A.id}/lab-runs`, { kind: "human", start_url: "http://localhost:3000/", ttl_days: 1 });
     expect(ar.statusCode, ar.body).toBe(201);
     expect(ar.json().run).toMatchObject({ kind: "human", agent: null, created_by_kind: "uhoney", created_by: "admin:tester" });
     expect(ar.json().run.label).toMatch(new RegExp(`^m\\.${A.id}\\.manual-`));
     const adminRuns = (await internal("GET", `/internal/merchant-lab-runs?merchant_id=${A.id}`)).json().runs.map((x: any) => x.label);
     expect(adminRuns).toEqual(expect.arrayContaining([run.label, ar.json().run.label]));
-    expect((await dash(A, "GET", "/m/api/lab-runs")).json().runs.map((x: any) => x.label)).toEqual(expect.arrayContaining([run.label, ar.json().run.label]));
+    const merchantRuns = (await dash(A, "GET", "/m/api/lab-runs")).json().runs.map((x: any) => x.label);
+    expect(merchantRuns).toContain(run.label);
+    expect(merchantRuns).not.toContain(ar.json().run.label);
+    expect((await dash(A, "GET", `/m/api/lab-runs/${ar.json().run.label}`)).statusCode).toBe(404);
+    expect((await dash(A, "POST", `/m/api/lab-runs/${ar.json().run.label}/close`)).statusCode).toBe(404);
+    // Run detail: the merchant's own run with its visits; another merchant's label is not found.
+    const own = await dash(A, "GET", `/m/api/lab-runs/${run.label}`);
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json().run.label).toBe(run.label);
+    expect(own.json().visits.length).toBeGreaterThan(0);
+    expect(own.json().visits.every((v: any) => v.test_run === run.label && !("lab_label" in v))).toBe(true);
+    expect((await dash(A, "GET", `/m/api/lab-runs/m.mer_ABCDEFGH.nope-000000`)).statusCode).toBe(404);
+    expect((await internal("GET", `/internal/merchant-lab-runs/${ar.json().run.label}`)).json().run.created_by_kind).toBe("uhoney");
 
     // The merchant's server can forward the uhoney_lab cookie at Pay when the beacons carried no run.
     const p2 = await collect(A, { kind: "page", pl: "pv_mrun0000004", path: "/checkout" });
@@ -503,6 +538,7 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(ev2).toMatchObject({ lab_label: run.label, lab_verified: true });
 
     // Paging: newest first, a cursor to the next page, no overlap.
+    expect((await dash(A, "POST", "/m/api/lab-runs", { kind: "human", start_url: "http://localhost:3000/" })).statusCode).toBe(201);
     const page1 = (await dash(A, "GET", "/m/api/lab-runs?limit=1")).json();
     expect(page1.runs).toHaveLength(1);
     expect(page1.next_before).toBeTruthy();
@@ -520,7 +556,7 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     const [closed] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE page_view_id = 'pv_mrun0000003'`;
     expect(closed).toMatchObject({ lab_label: run.label, lab_verified: false });
     const audit = await db.admin`SELECT action FROM merchant_audit WHERE merchant_id = ${A.id} AND action LIKE 'lab_run.%' ORDER BY created_at`;
-    expect(audit.map((x: any) => x.action)).toEqual(["lab_run.created", "lab_run.created", "lab_run.closed"]);
+    expect(audit.map((x: any) => x.action)).toEqual(["lab_run.created", "lab_run.created", "lab_run.created", "lab_run.closed"]);
   });
 
   it("training dataset: features on visits, run results, and test-run data kept past retention", async () => {
@@ -553,6 +589,12 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect((await internal("POST", "/internal/merchant-lab-runs/m.mer_ABCDEFGH.nope-000000/result", { verdict: "pass" })).statusCode).toBe(404);
     const listed = (await internal("GET", `/internal/merchant-lab-runs?merchant_id=${A.id}`)).json().runs.find((r: any) => r.label === run.label);
     expect(listed).toMatchObject({ result_agent_location: "cloud", result_verdict: "pass", result_interventions: 1, result_order_id: "UC-1" });
+    // Run detail: the admin gets the full result (transcript, prompt, log); the merchant only what happened.
+    const adminDetail = (await internal("GET", `/internal/merchant-lab-runs/${run.label}`)).json();
+    expect(adminDetail.result).toMatchObject({ verdict: "pass", outcome: "completed", transcript: "done", prompt: "buy 2 packs", run_log: "t0 start" });
+    const merchantDetail = (await dash(A, "GET", `/m/api/lab-runs/${run.label}`)).json();
+    expect(merchantDetail.result).toMatchObject({ verdict: "pass", outcome: "completed", order_id: "UC-1" });
+    for (const k of ["transcript", "prompt", "run_log", "details", "payment_ref", "reported_by"]) expect(merchantDetail.result).not.toHaveProperty(k);
     // Merchants can read their runs' results, never write them.
     expect((await dash(A, "POST", `/internal/merchant-lab-runs/${run.label}/result`, { verdict: "fail" })).statusCode).toBe(404);
 

@@ -15,7 +15,7 @@ export function LiveStreamPage() {
       <div className="panel stream-list">
         {events.length === 0 && <p className="muted">Waiting for events…</p>}
         {events.map((e) => (
-          <div className="stream-item" key={e.eventId} onClick={() => navigate(`/events/${e.eventId}`)}>
+          <div className="stream-item" key={e.eventId} onClick={() => navigate(`/honeypot/events/${e.eventId}`)}>
             <span className="time">{new Date(e.createdAt).toLocaleTimeString()}</span>
             <span>{e.eventType}</span>
             <span className="muted">{e.actorId.slice(0, 8)}</span>

@@ -33,6 +33,25 @@ function Detected({ r }: { r: TestRun }) {
   );
 }
 
+const RESULT_OUTCOME: Record<string, string> = { completed: "completed", needs_takeover: "needed takeover", timeout: "timed out", agent_gave_up: "agent gave up", driver_error: "runner error" };
+const VERDICT_PILL: Record<string, string> = { pass: "match", fail: "mismatch", ambiguous: "unknown", not_checked: "unknown" };
+
+/** What the runner reported: outcome, and the order verdict checked against the payment provider. */
+export function ResultCell({ r }: { r: Pick<TestRun, "result_outcome" | "result_verdict" | "result_interventions" | "result_reported_at"> }) {
+  if (!r.result_reported_at) return <span className="muted" title="Nothing reported for this run yet">—</span>;
+  return (
+    <span className="small">
+      {r.result_outcome ? RESULT_OUTCOME[r.result_outcome] ?? r.result_outcome : "reported"}
+      {r.result_interventions ? <span className="muted"> · {r.result_interventions} intervention{r.result_interventions > 1 ? "s" : ""}</span> : null}
+      {r.result_verdict && <div><span className={`check-pill ${VERDICT_PILL[r.result_verdict] ?? "unknown"}`} title="Order checked against the payment provider">order {r.result_verdict.replace("_", " ")}</span></div>}
+    </span>
+  );
+}
+
+/** Short run name: merchant labels drop the m.<merchant>. prefix. */
+export const runName = (label: string) => (label.startsWith("m.") ? label.split(".").slice(2).join(".") : label);
+export { agentName };
+
 function Coverage({ c }: { c: number | null }) {
   if (c === null) return <span className="muted">—</span>;
   const pct = Math.round(c * 100);
@@ -49,8 +68,9 @@ export interface TestRunsSource {
   hosts: string[];
 }
 
-export function TestRunsPanel({ source, showMerchant, selected, onPick, createHint }: {
+export function TestRunsPanel({ source, showMerchant, selected, onPick, createHint, hideTitle, toolbar }: {
   source: TestRunsSource; showMerchant?: boolean; selected?: string; onPick?: (label: string | null) => void; createHint?: string;
+  hideTitle?: boolean; toolbar?: React.ReactNode;
 }) {
   const [data, setData] = useState<TestRunsList | null>(null);
   const [runs, setRuns] = useState<TestRun[]>([]);
@@ -107,9 +127,9 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
 
   return (
     <div className="panel">
-      <h2>Test runs</h2>
+      {!hideTitle && <h2>Test runs</h2>}
       <p className="muted small" style={{ marginTop: 0 }}>
-        Create a link, open it in the agent's browser (or your own, for a manual run) and shop as usual. Everything that browser does on your
+        Create a link, open it in the agent's browser (or your own, for a manual run) and shop as usual. Everything that browser does on the
         site until the link expires — visits, the order at Pay and its outcome — is recorded under the run, so you can see how uHoney scored it.
       </p>
       {data && !data.enabled && <div className="banner warn">Test runs aren't enabled on this server (LAB_LINK_SECRET is not set).</div>}
@@ -157,21 +177,23 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
           </div>
         </div>
       )}
+      {toolbar}
       <div className="scroll-table">
       <table>
         <thead>
           <tr>
-            {showMerchant && <th>Merchant</th>}
+            {showMerchant && <th>Site</th>}
             <th>Run</th><th>Type</th><th title="Which agent the score named in this run's visits">Detected</th><th>Visits</th><th>Orders</th>
+            <th title="What the runner reported: outcome, and the order checked against the payment provider">Result</th>
             <th title="Of all events in this run's sessions, how many carried the run label">Labelled</th><th>Created</th><th>Status</th><th></th>
           </tr>
         </thead>
         <tbody>
           {runs.map((r) => (
-            <tr key={r.label} className={selected === r.label ? "selected" : ""} onClick={() => onPick?.(selected === r.label ? null : r.label)} title={onPick ? "Show this run's visits below" : undefined}>
-              {showMerchant && <td>{r.company}</td>}
+            <tr key={r.label} className={selected === r.label ? "selected" : ""} onClick={() => onPick?.(selected === r.label ? null : r.label)} title={onPick ? "Open this run" : undefined}>
+              {showMerchant && <td>{r.site === "honeypot" ? <span title="uHoney's own decoy shop">uhoney.shop</span> : r.company}</td>}
               <td>
-                <span className="mono small">{r.label.split(".").slice(2).join(".")}</span>
+                <span className="mono small">{runName(r.label)}</span>
                 {r.scenario && <div className="muted small">{r.scenario}</div>}
               </td>
               <td>{r.kind === "human" ? "manual" : <>{agentName(r.agent)}{r.agent_mode ? <span className="muted"> · {r.agent_mode}</span> : null}</>}</td>
@@ -182,6 +204,7 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
                 {r.outcomes.length ? <div className="small">{r.outcomes.map((o) => OUTCOME_LABEL[o] ?? o).join(", ")}</div> : null}
                 {r.decisions.length ? <div className="muted small">{r.decisions.join(", ")}</div> : null}
               </td>
+              <td><ResultCell r={r} /></td>
               <td><Coverage c={r.coverage} /></td>
               <td className="small">
                 {new Date(r.created_at).toLocaleDateString()}
@@ -193,12 +216,12 @@ export function TestRunsPanel({ source, showMerchant, selected, onPick, createHi
               </td>
               <td onClick={(e) => e.stopPropagation()} style={{ whiteSpace: "nowrap" }}>
                 {r.link && <button type="button" className="small" onClick={() => copy(r.link!)} title={r.link}>Copy link</button>}{" "}
-                {source.close && r.status === "open" && <button type="button" className="small" onClick={() => void close(r.label)}>Close</button>}
+                {source.close && r.site !== "honeypot" && r.status === "open" && <button type="button" className="small" onClick={() => void close(r.label)}>Close</button>}
               </td>
             </tr>
           ))}
           {data && runs.length === 0 && (
-            <tr><td colSpan={showMerchant ? 10 : 9} className="muted">No test runs yet.</td></tr>
+            <tr><td colSpan={showMerchant ? 11 : 10} className="muted">No test runs yet.</td></tr>
           )}
         </tbody>
       </table>

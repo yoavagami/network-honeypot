@@ -71,7 +71,7 @@ export function AttackPath({ timeline }: { timeline: TimelineEntry[] }) {
         <div key={i}>
           <div style={{ display: "flex", alignItems: "center", gap: ".5rem", padding: ".3rem 0" }}>
             {step.eventId ? (
-              <Link to={`/events/${step.eventId}`} className="mono" style={{ fontSize: ".78rem" }}>
+              <Link to={`/honeypot/events/${step.eventId}`} className="mono" style={{ fontSize: ".78rem" }}>
                 {step.notable ? <SeverityBadge severity={step.severity} /> : null} {step.label}
               </Link>
             ) : (

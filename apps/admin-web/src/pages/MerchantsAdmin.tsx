@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
-import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
 import { moreLabel, usePaged } from "../hooks/usePaged.js";
 
 const VISITS_PAGE = 50;
@@ -9,7 +8,7 @@ import { markSiteAlertsSeen, siteAlertsSeenAt } from "../components/SiteAlertBad
 import type { AgentVisitDetail } from "../api.js";
 import { VisitDetailBody } from "../components/VisitDetail.js";
 import { ApiError } from "../api.js";
-import { fmtTime, ModeToggle, OverviewPanels, OrdersTable, VisitsTable, DecisionBadge, fmtMoney, MerchantVisitHeader, BUCKET_OPTIONS } from "../components/MerchantViews.js";
+import { TestRunPill, fmtTime, ModeToggle, OverviewPanels, OrdersTable, VisitsTable, DecisionBadge, fmtMoney, MerchantVisitHeader, BUCKET_OPTIONS } from "../components/MerchantViews.js";
 
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : "Request failed");
 
@@ -32,7 +31,7 @@ export function MerchantsPage() {
     <div>
       <div className="toolbar">
         <h1 style={{ marginRight: "auto" }}>Merchants</h1>
-        <Link to="/merchant-traffic">Merchant traffic →</Link>
+        <Link to="/merchant-traffic">Traffic &amp; orders →</Link>
       </div>
       {error && <div className="banner warn">{error}</div>}
       {notice && (
@@ -203,18 +202,6 @@ export function MerchantTrafficPage() {
   const labOnly = params.get("lab") === "1";
   const run = params.get("run") ?? "";
   const [merchants, setMerchants] = useState<MerchantRow[]>([]);
-  const [hosts, setHosts] = useState<string[]>([]);
-  useEffect(() => {
-    setHosts([]);
-    if (merchantId) adminMerchants.get(merchantId).then((m) => setHosts((m.domains ?? []).map((d: { host: string }) => d.host))).catch(() => {});
-  }, [merchantId]);
-  // Test runs: every merchant's; with one merchant selected, uHoney can create a run on its behalf.
-  const testRuns = useMemo<TestRunsSource>(() => ({
-    list: (before) => adminMerchants.testRuns(merchantId || undefined, before),
-    create: merchantId ? (input) => adminMerchants.createTestRun(merchantId, input) : undefined,
-    close: (label) => adminMerchants.closeTestRun(label),
-    hosts,
-  }), [merchantId, hosts]);
   const [data, setData] = useState<{ overview: Overview; orders: OrderRow[] } | null>(null);
   const [tab, setTab] = useState<"visits" | "orders">("visits");
   const [error, setError] = useState<string | null>(null);
@@ -223,11 +210,11 @@ export function MerchantTrafficPage() {
   useEffect(() => { adminMerchants.list("approved").then((r) => setMerchants(r.merchants)).catch(() => {}); }, []);
   useEffect(() => {
     setData(null); setError(null);
-    const p = { merchant_id: merchantId || undefined, mode };
+    const p = { merchant_id: merchantId || undefined, mode, lab: labOnly ? "1" : undefined, run: run || undefined };
     Promise.all([adminMerchants.overview(p), adminMerchants.orders(p)])
       .then(([overview, o]) => setData({ overview, orders: o.orders }))
       .catch((e) => setError(errText(e)));
-  }, [merchantId, mode]);
+  }, [merchantId, mode, labOnly, run]);
   // Visits page by page (there can be hundreds): newest first, "Load more" for older.
   const visits = usePaged<VisitRow>(
     (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
@@ -237,19 +224,19 @@ export function MerchantTrafficPage() {
   return (
     <div>
       <div className="toolbar">
-        <h1 style={{ marginRight: "auto" }}>Merchant traffic</h1>
+        <h1 style={{ marginRight: "auto" }}>Traffic &amp; orders</h1>
         <select value={merchantId} onChange={(e) => set("merchant_id", e.target.value)} aria-label="Merchant">
           <option value="">All merchants</option>
           {merchants.map((m) => <option key={m.merchant_id} value={m.merchant_id}>{m.company} ({m.merchant_id})</option>)}
         </select>
         <select value={bucket} onChange={(e) => set("bucket", e.target.value)} aria-label="Recommendation">{BUCKET_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        <label className="small"><input type="checkbox" checked={labOnly} onChange={(e) => set("lab", e.target.checked ? "1" : "")} /> Lab runs only</label>
+        <label className="small"><input type="checkbox" checked={labOnly} onChange={(e) => set("lab", e.target.checked ? "1" : "")} /> Test runs only</label>
         <ModeToggle mode={mode} onChange={(m) => set("mode", m)} />
       </div>
       {error && <div className="banner warn">{error}</div>}
-      <TestRunsPanel source={testRuns} showMerchant={!merchantId} selected={run || undefined} onPick={(l) => set("run", l ?? "")}
-        createHint="Pick a merchant above to create a test run on its behalf." />
-      {run && <p className="small">Showing visits of test run <span className="mono">{run}</span> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
+      <p className="small muted" style={{ marginTop: 0 }}>Creating runs and their results: <Link to={`/test-runs${merchantId ? `?site=${merchantId}` : ""}`}>Test runs →</Link></p>
+      {run && <p className="small">Showing visits of test run <Link className="mono" to={`/test-runs/${encodeURIComponent(run)}`}>{run}</Link> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
+      {(labOnly || run) && <div className="banner" style={{ marginBottom: "1rem" }}>Everything below — totals, funnel, visits and orders — is limited to {run ? <>test run <span className="mono">{run}</span></> : "test-run traffic"}.</div>}
       {!data ? <p className="muted">Loading…</p> : <>
         <OverviewPanels data={data.overview} />
         <div className="tabs">
@@ -281,7 +268,7 @@ export function MerchantTrafficVisitPage() {
   useEffect(() => { adminMerchants.visit(id!, mode).then(setD).catch((e) => setError(errText(e))); }, [id, mode]);
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Merchant traffic</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d && <MerchantVisitHeader v={d} showLab />}
       {d ? <VisitDetailBody v={d} variant="merchant-admin" orderLink={(a) => `/merchant-traffic/orders/${a}?mode=${mode}`} /> : !error && <p className="muted">Loading…</p>}
@@ -301,7 +288,7 @@ export function MerchantTrafficOrderPage() {
   const setOutcome = async (outcome: string, note: string) => { await adminMerchants.setOutcome(id!, mode, outcome, note); await load(); };
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Merchant traffic</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d ? <OrderDetailView d={d} base="/merchant-traffic" mode={mode} onSetOutcome={setOutcome} /> : !error && <p className="muted">Loading…</p>}
     </div>
@@ -357,6 +344,7 @@ export function OrderDetailView({ d, base, mode, onSetOutcome }: { d: OrderDetai
     <>
       <div className="panel verdict-hero">
         <div className="kv">
+          {d.test_run && <div><span className="muted">Test run</span> <TestRunPill label={d.test_run} base={base} /> <span className="mono small">{d.test_run.split(".").slice(2).join(".")}</span></div>}
           <div><span className="muted">Decision</span> <DecisionBadge decision={r.decision} /></div>
           <div><span className="muted">Legitimacy</span> {r.legitimacy?.evaluated ? `${Math.round(r.legitimacy.score * 100)}%` : <span className="muted">not evaluated yet</span>}</div>
           <div><span className="muted">Intent</span> {r.intent?.status ? r.intent.status.replace(/_/g, " ") : <span className="muted">—</span>}</div>

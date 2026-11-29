@@ -64,9 +64,10 @@ export async function applyLabOutcomes(sql: MerchantSql): Promise<number> {
 }
 
 /** What a merchant sees of an outcome: uHoney's own entries (lab, admins) without internal detail. */
-export function merchantFeedbackView(f: { outcome: string; note: string | null; source: string; actor: string | null; created_at: Date }) {
+/** `ownRuns`: labels of runs the merchant created; a note naming any other run (uHoney's) is dropped. */
+export function merchantFeedbackView(f: { outcome: string; note: string | null; source: string; actor: string | null; created_at: Date }, ownRuns: Set<string> = new Set()) {
   // The merchant's own test run: keep "Lab run m.<merchant>.…" so it can be traced back to the run.
-  if (f.source === "lab" && f.note?.startsWith("Lab run m.")) return { ...f, actor: "uHoney" };
+  if (f.source === "lab" && f.note?.startsWith("Lab run m.") && ownRuns.has(f.note.slice("Lab run ".length))) return { ...f, actor: "uHoney" };
   if (f.source === "lab") return { ...f, note: null, actor: "uHoney" };
   if (f.actor?.startsWith("admin:")) return { ...f, actor: "uHoney" };
   return f;

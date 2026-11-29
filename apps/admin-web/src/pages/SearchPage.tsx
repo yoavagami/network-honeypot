@@ -15,7 +15,7 @@ export function SearchPage() {
 
   return (
     <div>
-      <h1>Search</h1>
+      <h1>Honeypot search</h1>
       <form onSubmit={onSubmit} className="toolbar">
         <input
           type="search"
@@ -46,7 +46,7 @@ export function SearchPage() {
             </thead>
             <tbody>
               {results.map((r) => (
-                <tr key={r.requestId} onClick={() => navigate(`/actors/${r.actorId}`)}>
+                <tr key={r.requestId} onClick={() => navigate(`/honeypot/actors/${r.actorId}`)}>
                   <td>{new Date(r.createdAt).toLocaleString()}</td>
                   <td>{r.method}</td>
                   <td className="mono">{r.path}</td>

@@ -18,8 +18,8 @@ export function UserAgentsBreakdownPage() {
   return (
     <div>
       <div className="toolbar">
-        <Link to="/" className="muted" style={{ marginRight: "auto" }}>
-          ← Overview
+        <Link to="/honeypot" className="muted" style={{ marginRight: "auto" }}>
+          ← Honeypot overview
         </Link>
         <select value={range} onChange={(e) => setParams({ range: e.target.value })}>
           {RANGES.map((r) => (
@@ -47,7 +47,7 @@ export function UserAgentsBreakdownPage() {
           </thead>
           <tbody>
             {rows?.map((r) => (
-              <tr key={r.userAgent ?? "(none)"} onClick={() => navigate(`/requests?user_agent=${encodeURIComponent(r.userAgent ?? "")}`)} style={{ cursor: "pointer" }}>
+              <tr key={r.userAgent ?? "(none)"} onClick={() => navigate(`/honeypot/requests?user_agent=${encodeURIComponent(r.userAgent ?? "")}`)} style={{ cursor: "pointer" }}>
                 <td className="truncate" title={r.userAgent ?? undefined}>
                   {r.userAgent ?? <span className="muted">(none sent)</span>}
                 </td>

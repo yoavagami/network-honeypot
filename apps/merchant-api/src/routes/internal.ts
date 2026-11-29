@@ -8,7 +8,8 @@ import { randomString } from "../ids.js";
 import { overview, listVisits, listOrders, getOrder, type Scope } from "../queries.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
+import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
+import { closeLabRun, createLabRun, getLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
  * Internal admin API — only for admin-api, never routed by nginx. admin-api authenticates the
@@ -36,6 +37,11 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const q = r.query as Record<string, string>;
     if (q.merchant_id && !MERCHANT_RE.test(q.merchant_id)) return null;
     return { merchantId: q.merchant_id || null, livemode: q.mode === "live" };
+  };
+  // "Test runs only" (lab=1) or one run (run=<label>): the same filter for visits, orders and the overview.
+  const labFilterOf = (r: FastifyRequest) => {
+    const q = r.query as Record<string, string>;
+    return { labOnly: q.lab === "1", labLabel: q.run && /^[A-Za-z0-9._-]{1,64}$/.test(q.run) ? q.run : undefined };
   };
   const tx = <T>(fn: (tx: MerchantTx) => Promise<T>) => deps.admin.begin(fn) as Promise<T>;
   const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
@@ -201,7 +207,7 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const days = Math.min(Math.max(Number((request.query as any).days) || 7, 1), 90);
-    return reply.send(await tx((t) => overview(t, s, days)));
+    return reply.send(await tx((t) => overview(t, s, days, labFilterOf(request))));
   });
   app.get("/internal/visits", async (request, reply) => {
     const s = scopeOf(request);
@@ -219,7 +225,7 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const q = request.query as Record<string, string>;
-    return reply.send({ orders: await tx((t) => listOrders(t, s, { decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
+    return reply.send({ orders: await tx((t) => listOrders(t, s, { ...labFilterOf(request), decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
   });
   app.get<{ Params: { id: string } }>("/internal/orders/:id", async (request, reply) => {
     const s = scopeOf(request);
@@ -252,6 +258,11 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const limit = Math.min(Math.max(Number(q.limit) || 25, 1), 200);
     const runs = await tx((t) => listLabRuns(t, s.merchantId, deps.config.labLinkSecret ?? "", { limit, before: q.before }));
     return reply.send({ enabled: Boolean(deps.config.labLinkSecret), agents: LAB_RUN_AGENTS, runs, next_before: nextBefore(runs, limit) });
+  });
+  app.get<{ Params: { label: string } }>("/internal/merchant-lab-runs/:label", async (request, reply) => {
+    if (!MERCHANT_LAB_LABEL_RE.test(request.params.label)) return notFound(reply);
+    const out = await tx((t) => getLabRun(t, null, request.params.label, deps.config.labLinkSecret ?? "", "admin", true));
+    return out ? reply.send(out) : notFound(reply);
   });
   app.post<{ Params: { id: string } }>("/internal/merchants/:id/lab-runs", async (request, reply) => {
     if (!MERCHANT_RE.test(request.params.id)) return notFound(reply);
