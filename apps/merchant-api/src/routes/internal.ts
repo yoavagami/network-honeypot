@@ -8,7 +8,7 @@ import { randomString } from "../ids.js";
 import { overview, listVisits, listOrders, getOrder, type Scope } from "../queries.js";
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
-import { closeLabRun, createLabRun, labRunInput, listLabRuns, LAB_RUN_AGENTS } from "../labRuns.js";
+import { closeLabRun, createLabRun, labRunInput, labRunResultInput, listLabRuns, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
  * Internal admin API — only for admin-api, never routed by nginx. admin-api authenticates the
@@ -275,6 +275,20 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
       return r;
     });
     return out ? reply.send({ run: out }) : notFound(reply);
+  });
+
+  // What happened in a test run (where the agent ran, interventions, verified order, transcript, log),
+  // reported by the Manager. Training labels for the dataset export.
+  app.post<{ Params: { label: string } }>("/internal/merchant-lab-runs/:label/result", { bodyLimit: 1_500_000 }, async (request, reply) => {
+    const body = labRunResultInput.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: { code: "invalid_request", message: body.error.issues[0]?.message ?? "Invalid result." } });
+    const admin = adminName(request);
+    const out = await tx(async (t) => {
+      const r = await saveLabRunResult(t, request.params.label, body.data, `admin:${admin}`);
+      if (r) await auditRow(t, r.merchant_id, admin, "lab_run.result", { label: r.label, verdict: r.verdict, outcome: r.outcome });
+      return r;
+    });
+    return out ? reply.status(201).send({ result: out }) : notFound(reply);
   });
 
   // Lab run kinds (agent or human), from admin-api: orders from these runs get their known outcome.

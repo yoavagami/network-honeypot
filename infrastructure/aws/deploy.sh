@@ -193,6 +193,10 @@ $SSH "(crontab -l 2>/dev/null | grep -v 'retention-cron.sh'; echo \"0 3 * * * \\
 # host with infrastructure/aws/pull-backups.sh (docs/DEPLOYMENT.md §8).
 $SSH "(crontab -l 2>/dev/null | grep -v 'backup-cron.sh'; echo \"30 2 * * * \\\$HOME/$REMOTE_DIR/infrastructure/vps/backup-cron.sh \\\$HOME/$REMOTE_DIR >> \\\$HOME/backups/backup.log 2>&1\") | crontab -"
 $SSH "mkdir -p \$HOME/backups"
+# Nightly training-dataset export at 03:30 (docs/DATASET.md): ~/datasets/<date>/, and S3 when DATASET_BUCKET is set.
+$SSH "chmod +x $REMOTE_DIR/infrastructure/dataset/export-cron.sh"
+$SSH "(crontab -l 2>/dev/null | grep -v 'export-cron.sh'; echo \"30 3 * * * \\\$HOME/$REMOTE_DIR/infrastructure/dataset/export-cron.sh \\\$HOME/$REMOTE_DIR >> \\\$HOME/datasets/export.log 2>&1\") | crontab -"
+$SSH "mkdir -p \$HOME/datasets"
 
 # If setup-tls.sh has ever been run, .env carries TLS_DOMAIN and the rsync --delete above just
 # wiped infrastructure/nginx/honeypot-tls.rendered.conf (generated at TLS-setup time, never
@@ -261,6 +265,10 @@ $SSH "cd $REMOTE_DIR && set -a && source .env && set +a && \
     -e CRM_DATABASE_URL=unused -e CI=true \
     -v \$PWD:/app -w /app node:22-bookworm-slim bash -c 'corepack enable && pnpm rescore --days 30'" \
   || echo "    WARNING: rescore failed — the Agents list fills in as the worker scores new activity"
+
+echo "==> Backfilling merchant visit features (training dataset; updates features only, never re-scores)"
+$SSH "cd $REMOTE_DIR && docker compose exec -T merchant-api node_modules/.bin/tsx apps/merchant-api/src/scoring/backfillFeatures.ts" \
+  || echo "    WARNING: feature backfill failed — new visits still get features as they are scored"
 
 echo "==> Verifying"
 VERIFY_URL="http://localhost/"

@@ -100,8 +100,11 @@ export async function listLabRuns(tx: MerchantTx, merchantId: string | null, sec
            coalesce(vs.drivers, '{}') AS drivers, coalesce(vs.buckets, '{}') AS buckets, coalesce(vs.proven, 0) AS proven,
            vs.max_probability, vs.visit_ids,
            coalesce(os.orders, 0) AS orders, coalesce(os.decisions, '{}') AS decisions, coalesce(os.outcomes, '{}') AS outcomes, os.amount,
-           cv.events_total, cv.events_labeled
+           cv.events_total, cv.events_labeled,
+           res.agent_location AS result_agent_location, res.outcome AS result_outcome, res.verdict AS result_verdict,
+           res.interventions AS result_interventions, res.order_id AS result_order_id, res.reported_at AS result_reported_at
     FROM merchant_lab_runs r
+    LEFT JOIN merchant_lab_run_results res ON res.label = r.label
     JOIN merchants m ON m.merchant_id = r.merchant_id
     LEFT JOIN LATERAL (
       SELECT count(*)::int AS visits, max(v.last_at) AS last_seen,
@@ -133,4 +136,42 @@ export async function listLabRuns(tx: MerchantTx, merchantId: string | null, sec
     coverage: r.events_total ? r.events_labeled / r.events_total : null,
     link: opts.withLinks !== false && secret && !r.closed_at && new Date(r.expires_at).getTime() > now ? labRunLink(r, secret) : null,
   }));
+}
+
+/** What actually happened in a run, reported by whoever ran it (the Manager's purchase matrix). */
+export const labRunResultInput = z.object({
+  agent_location: z.enum(["cloud", "local", "unknown"]).optional(),
+  browser: z.string().max(200).optional(),
+  flow: z.string().max(100).optional(),
+  outcome: z.enum(["completed", "needs_takeover", "timeout", "agent_gave_up", "driver_error"]).optional(),
+  interventions: z.number().int().min(0).max(1000).optional(),
+  verdict: z.enum(["pass", "fail", "ambiguous", "not_checked"]).optional(),
+  order_id: z.string().max(128).optional(),
+  payment_ref: z.string().max(128).optional(),
+  amount_cents: z.number().int().min(0).max(100_000_000).optional(),
+  prompt: z.string().max(10_000).optional(),
+  transcript: z.string().max(300_000).optional(),
+  run_log: z.string().max(300_000).optional(),
+  details: z.record(z.unknown()).optional(),
+});
+
+export async function saveLabRunResult(tx: MerchantTx, label: string, input: z.infer<typeof labRunResultInput>, reportedBy: string) {
+  const [run] = await tx<{ merchant_id: string }[]>`SELECT merchant_id FROM merchant_lab_runs WHERE label = ${label}`;
+  if (!run) return null;
+  const row = {
+    label, merchant_id: run.merchant_id, reported_by: reportedBy, reported_at: new Date(),
+    agent_location: input.agent_location ?? null, browser: input.browser ?? null, flow: input.flow ?? null, outcome: input.outcome ?? null,
+    interventions: input.interventions ?? null, verdict: input.verdict ?? null, order_id: input.order_id ?? null, payment_ref: input.payment_ref ?? null,
+    amount_cents: input.amount_cents ?? null, prompt: input.prompt ?? null, transcript: input.transcript ?? null, run_log: input.run_log ?? null,
+    details: tx.json((input.details ?? {}) as any),
+  };
+  const [saved] = await tx`
+    INSERT INTO merchant_lab_run_results ${tx(row as any)}
+    ON CONFLICT (label) DO UPDATE SET
+      reported_at = EXCLUDED.reported_at, reported_by = EXCLUDED.reported_by, agent_location = EXCLUDED.agent_location, browser = EXCLUDED.browser,
+      flow = EXCLUDED.flow, outcome = EXCLUDED.outcome, interventions = EXCLUDED.interventions, verdict = EXCLUDED.verdict,
+      order_id = EXCLUDED.order_id, payment_ref = EXCLUDED.payment_ref, amount_cents = EXCLUDED.amount_cents, prompt = EXCLUDED.prompt,
+      transcript = EXCLUDED.transcript, run_log = EXCLUDED.run_log, details = EXCLUDED.details
+    RETURNING label, merchant_id, reported_at, agent_location, outcome, verdict, interventions`;
+  return saved;
 }

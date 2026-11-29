@@ -48,7 +48,8 @@ export async function scoreActors(sql: postgres.Sql, actorIds: string[], opts: {
     const built = buildVisits(rows.requests, rows.client, rows.shop);
     // This project's postgres client takes timestamps as ISO strings (see packages/db client config).
     const scoreRows = built.map((v) => {
-      const r = visitScoreRow(v, scoreVisit(visitEvidence(v, now)), now);
+      const ev = visitEvidence(v, now);
+      const r = visitScoreRow(v, scoreVisit(ev), now, ev);
       // drizzle replaces this client's JSON/array serializers with pass-through, so jsonb goes in
       // as JSON text and text[] as an array literal (signal ids are [a-z_]+, no quoting needed).
       return {
@@ -57,6 +58,7 @@ export async function scoreActors(sql: postgres.Sql, actorIds: string[], opts: {
         signals: `{${r.signals.filter((x) => /^\w+$/.test(x)).join(",")}}`,
         reasons: JSON.stringify(r.reasons),
         summary: JSON.stringify(r.summary),
+        features: r.features ? JSON.stringify(r.features) : null,
       };
     });
     const requestRows = built.flatMap((v) => v.requests.map((r) => ({ request_id: r.request_id, visit_id: v.id, created_at: r.created_at.toISOString() })));
@@ -70,7 +72,8 @@ export async function scoreActors(sql: postgres.Sql, actorIds: string[], opts: {
             page_count = EXCLUDED.page_count, lab_label = EXCLUDED.lab_label, lab_verified = EXCLUDED.lab_verified,
             probability = EXCLUDED.probability, bucket = EXCLUDED.bucket, type = EXCLUDED.type, agent = EXCLUDED.agent,
             proven = EXCLUDED.proven, signals = EXCLUDED.signals, reasons = EXCLUDED.reasons,
-            ip = coalesce(EXCLUDED.ip, visit_scores.ip), summary = EXCLUDED.summary`;
+            ip = coalesce(EXCLUDED.ip, visit_scores.ip), summary = EXCLUDED.summary,
+            features = EXCLUDED.features, feature_version = EXCLUDED.feature_version`;
       }
       for (let j = 0; j < requestRows.length; j += 2000) {
         await tx`
