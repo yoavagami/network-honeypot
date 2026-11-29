@@ -1,64 +1,92 @@
-# Network Honeypot — Threat Observation Platform
+# uHoney
 
-A realistic-looking public web application whose real purpose is to attract, deceive, and
-observe automated agents, bots, scanners, and attackers — while keeping the observation
-infrastructure fully isolated from anything a compromise of the public surface could reach.
+*Last updated: 2026-11-29*
 
-**Attract → Deceive → Observe → Record → Correlate → Learn**
+## What this repo does
 
-## Start here
+uHoney tells online shops **whether a visitor is a human or an AI agent**, such as Claude in Chrome,
+ChatGPT agent, Comet or a scraper, and which one. It does this two ways, from one codebase:
 
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) — the phased end plan; what's built, what's stubbed, what's next.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system design, network topology, technology decisions.
-- [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) — who we expect, what we defend against, adversarial Q&A.
-- [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) — schema, partitioning, retention, redaction.
-- [`docs/DETECTION.md`](docs/DETECTION.md) — event taxonomy, detection engine, risk scoring.
-- [`docs/API.md`](docs/API.md) — admin API surface.
-- [`docs/SECURITY.md`](docs/SECURITY.md) — headers, isolation, admin auth, adversarial review checklist.
-- [`docs/ATTACK_SURFACE.md`](docs/ATTACK_SURFACE.md) — expanded surface/telemetry matrix.
-- [`docs/PRIVACY.md`](docs/PRIVACY.md) — what's collected, why, retention, legal notes.
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — VPS/AWS EC2 deployment (recommended path), checklist, operations.
-- [`docs/AWS_SETUP.md`](docs/AWS_SETUP.md) — from-zero AWS guide: account → IAM key (manual, unavoidable) → everything else (`infrastructure/aws/provision.sh` + `deploy.sh`, automated).
-- [`docs/DEPLOY_RENDER.md`](docs/DEPLOY_RENDER.md) — alternative Render deployment, and how it differs from the VPS path.
+1. **The honeypot** (`uhoney.shop`): our own realistic-looking shop and fake API that attracts bots, scanners
+   and AI agents, records everything they do, and scores each visit. An admin dashboard shows the traffic, the
+   agents and the detections. This is where we study agents and tune detection.
+2. **The merchant platform**: other shops add the uHoney **tag** (a script) to their site and call
+   **`/v1/assess`** from their server when the shopper presses Pay. uHoney answers with a verdict (human or
+   agent, which agent, and how sure it is) and a decision (allow, confirm or block, from the merchant's policy).
+   Merchants get their own dashboard at `/m` for keys, domains, visits, orders and webhooks.
 
-## Repository structure
+Both use the same detection code. Test traffic we run ourselves is labeled through **lab runs**: a signed
+`?lab=` link that tags a browser's visit as ground truth, so accuracy can be measured and data collected
+for training.
+
+## How it fits together
 
 ```
-apps/
-  honeypot/     # the public deceptive site + fake API (what attackers touch)
-  admin-api/    # authenticated telemetry API, separate service + DB role
-  admin-web/    # SOC-style React dashboard, talks only to admin-api
-packages/
-  types/        # shared zod schemas & event taxonomy
-  detection/    # detection rules, risk scoring, actor correlation (pure, unit-tested)
-  db/           # Drizzle schema, migrations, scoped-role client factories
-  logging/      # structured logger with redaction
-infrastructure/
-  nginx/        # reverse proxy config — the primary HTTP observation point
-  docker/       # Dockerfiles
-  vps/          # VPS/AWS EC2 bootstrap + TLS setup scripts
-scripts/
-  seed.ts               # synthetic users, documents/invoices, canary objects
-  simulate-traffic.ts    # recon/enumeration/auth-probe/fuzzing/canary attacker simulator
-docs/           # design docs (read these first)
-render.yaml     # Render Blueprint — alternative deployment path, see docs/DEPLOY_RENDER.md
+honeypot visitors ──► nginx ──► apps/honeypot ─────────────► Postgres "honeypot" db
+merchant sites ──tag──► nginx ──► apps/merchant-api ───────► Postgres "merchant" db (one merchant per row, enforced by row-level security)
+merchant servers ──/v1/assess──┘        ▲
+merchant users ──► apps/admin-web /m ───┘
+uHoney admins ──► apps/admin-web ──► apps/admin-api ──► both databases (merchant data via merchant-api /internal)
 ```
 
-## Status
+| Folder | What it is |
+|---|---|
+| `apps/honeypot` | The public decoy site and fake API: what bots and agents touch |
+| `apps/merchant-api` | Merchant platform: `/v1/*` public API (tag beacons, assess, feedback), `/m/api/*` merchant dashboard, `/internal/*` for admin-api, plus scoring, webhook and retention workers. Also serves the tag (`tag.ts`) and the integration guides |
+| `apps/admin-api` | Authenticated API for uHoney admins (sessions, CSRF, audit log), including lab runs (`routes/lab.ts`) and the merchants views |
+| `apps/admin-web` | React dashboards: the uHoney admin dashboard **and** the merchant portal (`/m`, `pages/MerchantPortal.tsx`) |
+| `packages/detection` | Detection and agent scoring, pure and unit-tested. Also lab-link signing (`labToken.ts`) |
+| `packages/identity` | Who claims to be which agent: user agents, Web Bot Auth, published agent IP ranges, Tor, reverse DNS |
+| `packages/db`, `packages/merchant-db` | Schemas and migrations for the two databases |
+| `packages/merchant-contract` | The merchant API contract (OpenAPI and runtime schemas) |
+| `packages/types`, `packages/logging` | Shared event types; logger with redaction |
+| `infrastructure/` | nginx, Docker, VPS/EC2 bootstrap and deploy scripts |
+| `docs/` | Design and operations docs (see below) |
 
-Phase 1 (foundation + deception + detection + dashboard) and Phase 2 (GeoIP/ASN enrichment,
-discovery funnel, attack-path visualization, alert delivery, first-contact analytics) are done —
-see [`docs/ROADMAP.md`](docs/ROADMAP.md) for exactly what's implemented vs. designed-and-stubbed,
-and for Phase 4's deployment status (built and locally verified, not yet run against a real
-VPS/Render account).
+## Run it locally
 
-## Quickstart
+```bash
+pnpm install
+cp .env.example .env            # fill in secrets; nothing security-sensitive has a default
+docker compose up -d postgres
+pnpm migrate && pnpm seed
+docker compose up -d --build    # honeypot http://localhost:8080 · admin dashboard http://localhost:8081
+```
 
-See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §2 for local dev, §3 for the public-deployment
-security checklist (do not skip it before exposing this to the internet).
+Merchant platform locally (merchant-api and the `/m` portal): see
+[`docs/merchant/OPERATIONS.md`](docs/merchant/OPERATIONS.md) → *Local development*.
+
+Checks: `pnpm test` · `pnpm typecheck`. Postgres-backed merchant tests run when `MERCHANT_TEST_PG_URL` is set.
+
+## Deploy
+
+One hardened server (AWS EC2) with Docker Compose. `infrastructure/aws/deploy.sh` deploys the honeypot and
+the merchant platform together. The server is shared with other projects, so read the checklist first:
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) (§6 is the security checklist; don't skip it).
+
+## Docs: where to look
+
+| Question | Doc |
+|---|---|
+| How is the system built? | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) |
+| How are agents detected and scored? | [`docs/DETECTION.md`](docs/DETECTION.md), [`docs/AGENT_SENSING.md`](docs/AGENT_SENSING.md) |
+| Merchant platform: what runs where, who sees what, operations | [`docs/merchant/OPERATIONS.md`](docs/merchant/OPERATIONS.md) |
+| Merchant API contract (assess, webhooks, errors) | [`docs/merchant/CONTRACT.md`](docs/merchant/CONTRACT.md) |
+| How a shop integrates (guide for people and coding agents) | [`docs/integrate/`](docs/integrate), served at `/integrate/v1/agent.md` |
+| Acceptance test for a new merchant site | [`docs/merchant/TEST_RUN_SHEET.md`](docs/merchant/TEST_RUN_SHEET.md) |
+| Security, threat model, privacy | [`docs/SECURITY.md`](docs/SECURITY.md), [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md), [`docs/PRIVACY.md`](docs/PRIVACY.md) |
+| What's done and what's next | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| Admin API reference | [`docs/API.md`](docs/API.md) |
+| Device SDK plans | [`SDK_V2_IMPLEMENTATION_PLAN.md`](SDK_V2_IMPLEMENTATION_PLAN.md), [`docs/DEVICE_SDK_UPGRADE_PLAN.md`](docs/DEVICE_SDK_UPGRADE_PLAN.md), [`docs/SDK_COMBINED_SUMMARY.md`](docs/SDK_COMBINED_SUMMARY.md) |
+
+## Local folders (this machine)
+
+The repo is checked out in two folders that share one git history:
+
+- `~/yoav/network-honeypot`: the main checkout. It holds the `.git` folder and is parked on an old commit (20 Nov). **Don't delete or move it.**
+- `~/yoav/network-honeypot-merchant`: a git worktree on `main`. **Work here.**
 
 ## Safety
 
-This system is purely defensive. It never issues requests derived from visitor input, never
-attacks or exploits visitors, and never stores real credentials. See
-[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §6 for the explicit out-of-scope list.
+Purely defensive. It never sends requests based on visitor input, never attacks visitors, and never stores real
+credentials. Merchants only ever see their own data. See [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) §6.
