@@ -42,7 +42,7 @@ export function FirstContactPage() {
             {rows.map((r) => {
               const toSeconds = (from: string, to: string | null) => (to ? Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000) : null);
               return (
-                <tr key={r.actorId} onClick={() => navigate(`/actors/${r.actorId}`)}>
+                <tr key={r.actorId} onClick={() => navigate(`/honeypot/actors/${r.actorId}`)}>
                   <td className="mono">{r.actorId.slice(0, 8)}</td>
                   <td>{new Date(r.firstSeenAt).toLocaleString()}</td>
                   <td>{formatDuration(r.secondsToFirstSuspicious)}</td>

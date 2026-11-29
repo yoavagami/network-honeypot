@@ -39,7 +39,7 @@ export function OverviewPage() {
   return (
     <div>
       <div className="toolbar">
-        <h1 style={{ marginRight: "auto" }}>Overview</h1>
+        <h1 style={{ marginRight: "auto" }}>Honeypot overview</h1>
         <select value={range} onChange={(e) => setRange(e.target.value)}>
           {RANGES.map((r) => (
             <option key={r} value={r}>
@@ -65,13 +65,13 @@ export function OverviewPage() {
       {overview && (
         <>
           <div className="stat-grid">
-            <StatCard label="Requests" value={overview.totals.totalRequests} onClick={() => navigate("/requests")} />
-            <StatCard label="Unique actors" value={overview.totals.uniqueActors} onClick={() => navigate("/actors")} />
-            <StatCard label="Unique IPs" value={overview.totals.uniqueIps} onClick={() => navigate(`/overview/ips?range=${range}`)} />
-            <StatCard label="Unique user agents" value={overview.totals.uniqueUserAgents} onClick={() => navigate(`/overview/user-agents?range=${range}`)} />
-            <StatCard label="Errors (4xx/5xx)" value={overview.totals.errorCount} onClick={() => navigate("/requests?min_status=400")} />
-            <StatCard label="Detections" value={overview.detectionCount} onClick={() => navigate("/detections")} />
-            <StatCard label="Canary triggers" value={overview.canaryTriggerCount} onClick={() => navigate("/canaries")} />
+            <StatCard label="Requests" value={overview.totals.totalRequests} onClick={() => navigate("/honeypot/requests")} />
+            <StatCard label="Unique actors" value={overview.totals.uniqueActors} onClick={() => navigate("/honeypot/actors")} />
+            <StatCard label="Unique IPs" value={overview.totals.uniqueIps} onClick={() => navigate(`/honeypot/overview/ips?range=${range}`)} />
+            <StatCard label="Unique user agents" value={overview.totals.uniqueUserAgents} onClick={() => navigate(`/honeypot/overview/user-agents?range=${range}`)} />
+            <StatCard label="Errors (4xx/5xx)" value={overview.totals.errorCount} onClick={() => navigate("/honeypot/requests?min_status=400")} />
+            <StatCard label="Detections" value={overview.detectionCount} onClick={() => navigate("/honeypot/detections")} />
+            <StatCard label="Canary triggers" value={overview.canaryTriggerCount} onClick={() => navigate("/honeypot/canaries")} />
           </div>
 
           <div className="grid-2">

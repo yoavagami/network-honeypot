@@ -101,7 +101,7 @@ export function LabRunsPanel({ onPick }: { onPick: (label: string) => void }) {
           <span className="mono" style={{ userSelect: "all", wordBreak: "break-all" }}>{link}</span>{" "}
           <button type="button" onClick={() => navigator.clipboard?.writeText(link)}>Copy</button>
           {!created!.url && !site && <span className="muted small"> — append to the site's URL (set PUBLIC_SITE_URL on admin-api for a full link)</span>}
-          {site && <span className="muted small"> — open it on {site}; its visits appear under Merchant traffic and in this table.</span>}
+          {site && <span className="muted small"> — open it on {site}; its visits appear under Traffic &amp; orders and in this table.</span>}
         </div>
       )}
       <table>

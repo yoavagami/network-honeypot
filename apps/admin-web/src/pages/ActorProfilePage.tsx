@@ -118,7 +118,7 @@ export function ActorProfilePage() {
                   {entry.method} {entry.path} → {entry.statusCode}
                 </span>
               ) : entry.eventId ? (
-                <Link to={`/events/${entry.eventId}`}>
+                <Link to={`/honeypot/events/${entry.eventId}`}>
                   <SeverityBadge severity={entry.severity} /> {entry.eventType}
                 </Link>
               ) : (

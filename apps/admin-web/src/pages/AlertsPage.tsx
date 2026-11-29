@@ -32,7 +32,7 @@ export function AlertsPage() {
           </thead>
           <tbody>
             {alerts.map((a) => (
-              <tr key={a.eventId} onClick={() => navigate(`/actors/${a.actorId}`)}>
+              <tr key={a.eventId} onClick={() => navigate(`/honeypot/actors/${a.actorId}`)}>
                 <td>{new Date(a.createdAt).toLocaleString()}</td>
                 <td>
                   <SeverityBadge severity={a.severity} />

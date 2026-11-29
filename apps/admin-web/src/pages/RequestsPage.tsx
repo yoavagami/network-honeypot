@@ -136,7 +136,7 @@ export function RequestsPage() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.requestId} onClick={() => navigate(`/actors/${r.actorId}`)} style={{ cursor: "pointer" }}>
+              <tr key={r.requestId} onClick={() => navigate(`/honeypot/actors/${r.actorId}`)} style={{ cursor: "pointer" }}>
                 <td className="mono">{new Date(r.createdAt).toLocaleString()}</td>
                 <td className="mono" title={r.ipHash}>
                   {r.ipRaw ?? <span className="muted">redacted</span>}

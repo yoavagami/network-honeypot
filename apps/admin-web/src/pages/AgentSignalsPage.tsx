@@ -26,7 +26,7 @@ export function AgentSignalsPage() {
 
   return (
     <div>
-      <p><Link to="/agents">← Agents</Link></p>
+      <p><Link to="/agents">← Agent scoring lab</Link></p>
       <h1>Score signals</h1>
       <p className="muted" style={{ marginTop: "-.5rem" }}>
         Each signal adds its weight (log-odds) toward "AI agent" (+) or "human / not an AI agent" (−). <em>AI-specific</em> signals lift the

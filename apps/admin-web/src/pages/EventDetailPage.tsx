@@ -35,7 +35,7 @@ export function EventDetailPage() {
             <dt>Source</dt>
             <dd>{event.source}</dd>
             <dt>Actor</dt>
-            <dd>{actor ? <Link to={`/actors/${actor.actorId}`}>{actor.actorId}</Link> : event.actorId}</dd>
+            <dd>{actor ? <Link to={`/honeypot/actors/${actor.actorId}`}>{actor.actorId}</Link> : event.actorId}</dd>
             <dt>Metadata</dt>
             <dd>
               <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify(event.metadata, null, 2)}</pre>

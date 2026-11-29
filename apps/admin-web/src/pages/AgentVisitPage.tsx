@@ -18,11 +18,11 @@ export function AgentVisitPage() {
 
   return (
     <div>
-      <p><Link to="/agents">← Agents</Link></p>
+      <p><Link to="/agents">← Agent scoring lab</Link></p>
       <h1>Visit <span className="mono">{v.id.slice(0, 40)}</span></h1>
       <p className="muted" style={{ marginTop: "-.5rem" }}>
         {new Date(v.firstAt).toLocaleString()} → {new Date(v.lastAt).toLocaleTimeString()} · {v.requestCount} requests · {v.network.organization ?? "unknown network"}
-        {v.network.country ? ` · ${v.network.city ? `${v.network.city}, ` : ""}${v.network.country}` : ""} · <Link to={`/actors/${v.actorId}`}>actor {v.actorId.slice(0, 8)}</Link>
+        {v.network.country ? ` · ${v.network.city ? `${v.network.city}, ` : ""}${v.network.country}` : ""} · <Link to={`/honeypot/actors/${v.actorId}`}>actor {v.actorId.slice(0, 8)}</Link>
         {v.lab ? <> · lab label <strong className="mono">{v.lab}</strong> <span className={`check-pill ${v.labVerified ? "match" : "unknown"}`} title={v.labVerified ? "Started from a signed lab link — ground truth" : "Bare ?lab= label — anyone can type one, so it isn't ground truth"}>{v.labVerified ? "signed" : "claimed"}</span></> : null}
       </p>
 

@@ -101,7 +101,7 @@ export function AgentsPage() {
 
   return (
     <div>
-      <h1>Agents</h1>
+      <h1>Agent scoring lab</h1>
       <p className="muted" style={{ marginTop: "-.5rem" }}>
         Probability that each visit was an AI agent, with the evidence. Scores are <strong>uncalibrated</strong> until tuned on labeled lab runs (<span className="mono">?lab=…</span>).
         Proof (a verified signature, an operator IP list, a known agent's page marker) overrides the score.{" "}

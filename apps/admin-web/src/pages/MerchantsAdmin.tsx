@@ -32,7 +32,7 @@ export function MerchantsPage() {
     <div>
       <div className="toolbar">
         <h1 style={{ marginRight: "auto" }}>Merchants</h1>
-        <Link to="/merchant-traffic">Merchant traffic →</Link>
+        <Link to="/merchant-traffic">Traffic &amp; orders →</Link>
       </div>
       {error && <div className="banner warn">{error}</div>}
       {notice && (
@@ -237,7 +237,7 @@ export function MerchantTrafficPage() {
   return (
     <div>
       <div className="toolbar">
-        <h1 style={{ marginRight: "auto" }}>Merchant traffic</h1>
+        <h1 style={{ marginRight: "auto" }}>Traffic &amp; orders</h1>
         <select value={merchantId} onChange={(e) => set("merchant_id", e.target.value)} aria-label="Merchant">
           <option value="">All merchants</option>
           {merchants.map((m) => <option key={m.merchant_id} value={m.merchant_id}>{m.company} ({m.merchant_id})</option>)}
@@ -281,7 +281,7 @@ export function MerchantTrafficVisitPage() {
   useEffect(() => { adminMerchants.visit(id!, mode).then(setD).catch((e) => setError(errText(e))); }, [id, mode]);
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Merchant traffic</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d && <MerchantVisitHeader v={d} showLab />}
       {d ? <VisitDetailBody v={d} variant="merchant-admin" orderLink={(a) => `/merchant-traffic/orders/${a}?mode=${mode}`} /> : !error && <p className="muted">Loading…</p>}
@@ -301,7 +301,7 @@ export function MerchantTrafficOrderPage() {
   const setOutcome = async (outcome: string, note: string) => { await adminMerchants.setOutcome(id!, mode, outcome, note); await load(); };
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Merchant traffic</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d ? <OrderDetailView d={d} base="/merchant-traffic" mode={mode} onSetOutcome={setOutcome} /> : !error && <p className="muted">Loading…</p>}
     </div>

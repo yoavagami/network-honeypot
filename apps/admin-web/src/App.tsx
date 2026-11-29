@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { DetectionOverviewPage } from "./pages/DetectionOverviewPage.js";
 import { AuthProvider, useAuth } from "./hooks/useAuth.js";
 import { Layout } from "./components/Layout.js";
 import { LoginPage } from "./pages/LoginPage.js";
@@ -66,6 +67,14 @@ function MerchantRoutes() {
   );
 }
 
+const LEGACY_HONEYPOT = ["live", "requests", "overview", "actors", "detections", "alerts", "canaries", "vulnerabilities", "geography", "first-contact", "search", "events"];
+
+/** /requests?x=1 → /honeypot/requests?x=1, keeping the path, query and hash. */
+function LegacyHoneypotRedirect() {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={`/honeypot${pathname}${search}${hash}`} replace />;
+}
+
 export function App() {
   return (
     <Routes>
@@ -88,24 +97,31 @@ function AdminApp() {
             </RequireAuth>
           }
         >
-          <Route index element={<OverviewPage />} />
-          <Route path="live" element={<LiveStreamPage />} />
-          <Route path="requests" element={<RequestsPage />} />
+          {/* Agent detection (primary): the landing page */}
+          <Route index element={<DetectionOverviewPage />} />
           <Route path="agents" element={<AgentsPage />} />
           <Route path="agents/signals" element={<AgentSignalsPage />} />
           <Route path="agents/:id" element={<AgentVisitPage />} />
-          <Route path="overview/ips" element={<IpsBreakdownPage />} />
-          <Route path="overview/user-agents" element={<UserAgentsBreakdownPage />} />
-          <Route path="actors" element={<ActorsPage />} />
-          <Route path="actors/:id" element={<ActorProfilePage />} />
-          <Route path="detections" element={<DetectionsPage />} />
-          <Route path="alerts" element={<AlertsPage />} />
-          <Route path="canaries" element={<CanariesPage />} />
-          <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
-          <Route path="geography" element={<GeographyPage />} />
-          <Route path="first-contact" element={<FirstContactPage />} />
-          <Route path="search" element={<SearchPage />} />
-          <Route path="events/:id" element={<EventDetailPage />} />
+          {/* Honeypot (secondary): everything lives under /honeypot */}
+          <Route path="honeypot">
+            <Route index element={<OverviewPage />} />
+            <Route path="live" element={<LiveStreamPage />} />
+            <Route path="requests" element={<RequestsPage />} />
+            <Route path="overview/ips" element={<IpsBreakdownPage />} />
+            <Route path="overview/user-agents" element={<UserAgentsBreakdownPage />} />
+            <Route path="actors" element={<ActorsPage />} />
+            <Route path="actors/:id" element={<ActorProfilePage />} />
+            <Route path="detections" element={<DetectionsPage />} />
+            <Route path="alerts" element={<AlertsPage />} />
+            <Route path="canaries" element={<CanariesPage />} />
+            <Route path="vulnerabilities" element={<VulnerabilitiesPage />} />
+            <Route path="geography" element={<GeographyPage />} />
+            <Route path="first-contact" element={<FirstContactPage />} />
+            <Route path="search" element={<SearchPage />} />
+            <Route path="events/:id" element={<EventDetailPage />} />
+          </Route>
+          {/* Old honeypot addresses (bookmarks, shared links) keep working */}
+          {LEGACY_HONEYPOT.map((p) => <Route key={p} path={`${p}/*`} element={<LegacyHoneypotRedirect />} />)}
           <Route path="merchants" element={<MerchantsPage />} />
           <Route path="merchant-traffic" element={<MerchantTrafficPage />} />
           <Route path="training-data" element={<TrainingDataPage />} />
