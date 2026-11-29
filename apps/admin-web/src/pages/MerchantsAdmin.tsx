@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
+import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
 import { markSiteAlertsSeen, siteAlertsSeenAt } from "../components/SiteAlertBadge.js";
 import type { AgentVisitDetail } from "../api.js";
 import { VisitDetailBody } from "../components/VisitDetail.js";
@@ -197,7 +198,20 @@ export function MerchantTrafficPage() {
   const mode = (params.get("mode") as Mode) ?? "test";
   const bucket = params.get("bucket") ?? "";
   const labOnly = params.get("lab") === "1";
+  const run = params.get("run") ?? "";
   const [merchants, setMerchants] = useState<MerchantRow[]>([]);
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => {
+    setHosts([]);
+    if (merchantId) adminMerchants.get(merchantId).then((m) => setHosts((m.domains ?? []).map((d: { host: string }) => d.host))).catch(() => {});
+  }, [merchantId]);
+  // Test runs: every merchant's; with one merchant selected, uHoney can create a run on its behalf.
+  const testRuns = useMemo<TestRunsSource>(() => ({
+    list: () => adminMerchants.testRuns(merchantId || undefined),
+    create: merchantId ? (input) => adminMerchants.createTestRun(merchantId, input) : undefined,
+    close: (label) => adminMerchants.closeTestRun(label),
+    hosts,
+  }), [merchantId, hosts]);
   const [data, setData] = useState<{ overview: Overview; visits: VisitRow[]; orders: OrderRow[] } | null>(null);
   const [tab, setTab] = useState<"visits" | "orders">("visits");
   const [error, setError] = useState<string | null>(null);
@@ -207,10 +221,10 @@ export function MerchantTrafficPage() {
   useEffect(() => {
     setData(null); setError(null);
     const p = { merchant_id: merchantId || undefined, mode };
-    Promise.all([adminMerchants.overview(p), adminMerchants.visits({ ...p, bucket: bucket || undefined, lab: labOnly ? "1" : undefined }), adminMerchants.orders(p)])
+    Promise.all([adminMerchants.overview(p), adminMerchants.visits({ ...p, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined }), adminMerchants.orders(p)])
       .then(([overview, v, o]) => setData({ overview, visits: v.visits, orders: o.orders }))
       .catch((e) => setError(errText(e)));
-  }, [merchantId, mode, bucket, labOnly]);
+  }, [merchantId, mode, bucket, labOnly, run]);
 
   return (
     <div>
@@ -225,6 +239,9 @@ export function MerchantTrafficPage() {
         <ModeToggle mode={mode} onChange={(m) => set("mode", m)} />
       </div>
       {error && <div className="banner warn">{error}</div>}
+      <TestRunsPanel source={testRuns} showMerchant={!merchantId} selected={run || undefined} onPick={(l) => set("run", l ?? "")}
+        createHint="Pick a merchant above to create a test run on its behalf." />
+      {run && <p className="small">Showing visits of test run <span className="mono">{run}</span> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
       {!data ? <p className="muted">Loading…</p> : <>
         <OverviewPanels data={data.overview} />
         <div className="tabs">

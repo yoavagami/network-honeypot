@@ -105,7 +105,7 @@ staging.uhoney.shop` (each needs DNS pointing at the host first). They're record
 `TLS_EXTRA_DOMAINS` in `.env`, and a later run without extra names keeps them. Nginx and the edge
 sensor answer for any hostname, so an alias needs no other change. The script restarts the edge
 sensor, which serves TLS on 443 and otherwise only reloads the certificate every 6 hours.
-*(`staging.uhoney.shop`, added 2026-11-13, is such an alias: a CNAME to `uhoney.shop` at GoDaddy,
+*(`staging.uhoney.shop`, added 2026-11-13, and `test.uhoney.shop`, added 2026-11-29 for agent test runs, are such aliases: a CNAME to `uhoney.shop` at GoDaddy,
 on the same certificate, serving the same shop and database. Cookies are per hostname, so a visit
 there is its own session.)* Without a
 domain, the honeypot still works fine over plain HTTP on the bare IP — a domain mainly buys you

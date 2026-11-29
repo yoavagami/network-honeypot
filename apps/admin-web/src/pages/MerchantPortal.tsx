@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api.js";
 import { merchant, type DomainRow, type IntegrationStatus, type KeyRow, type MerchantMe, type Mode, type OrderDetail, type Overview, type Decision, type Policy, type PolicyCategory, type VisitRow, type OrderRow } from "../merchantApi.js";
@@ -6,6 +6,7 @@ import type { AgentVisitDetail } from "../api.js";
 import { VisitDetailBody } from "../components/VisitDetail.js";
 import { ChecklistView, fmtTime, ModeToggle, OrdersTable, OverviewPanels, VisitsTable, MerchantVisitHeader, BUCKET_OPTIONS } from "../components/MerchantViews.js";
 import { OrderDetailView } from "./MerchantsAdmin.js";
+import { TestRunsPanel, type TestRunsSource } from "../components/TestRunsPanel.js";
 
 /**
  * The merchant portal (/m/*): a merchant's own dashboard. Signs in against merchant-api, which
@@ -207,23 +208,42 @@ export function MerchantLivePage() {
 }
 
 export function MerchantVisitsPage() {
-  const { mode } = useMerchant();
+  const { mode, me } = useMerchant();
   const [driver, setDriver] = useState("");
   const [agentsOnly, setAgentsOnly] = useState(false);
   const [bucket, setBucket] = useState("");
-  const { data, error } = useLoad<{ visits: VisitRow[] }>(() => merchant.visits({ mode, driver: driver || undefined, agents: agentsOnly ? "1" : undefined, bucket: bucket || undefined }), [mode, driver, agentsOnly, bucket]);
+  const [testOnly, setTestOnly] = useState(false);
+  const [run, setRun] = useState<string | null>(null);
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => { merchant.domains().then((d) => setHosts(d.domains.map((x) => x.host))).catch(() => {}); }, []);
+  const canCreate = me?.user.role === "owner" || me?.user.role === "developer";
+  const source = useMemo<TestRunsSource>(() => ({
+    list: () => merchant.testRuns(),
+    create: canCreate ? (input) => merchant.createTestRun(input) : undefined,
+    close: canCreate ? (label) => merchant.closeTestRun(label) : undefined,
+    hosts,
+  }), [canCreate, hosts]);
+  const { data, error } = useLoad<{ visits: VisitRow[] }>(
+    () => merchant.visits({ mode, driver: driver || undefined, agents: agentsOnly ? "1" : undefined, bucket: bucket || undefined, lab: testOnly ? "1" : undefined, run: run ?? undefined }),
+    [mode, driver, agentsOnly, bucket, testOnly, run],
+  );
+  // Own test-run labels only (merchant-api strips uHoney's); shown in the table's run column.
+  const visits = data?.visits.map((v) => ({ ...v, lab_label: v.test_run ?? null, lab_verified: true }));
   return (
     <div>
+      <TestRunsPanel source={source} selected={run ?? undefined} onPick={setRun}
+        createHint={canCreate ? undefined : "Owners and developers can create test runs; you can see them."} />
       <div className="toolbar">
-        <h1 style={{ marginRight: "auto" }}>Visits</h1>
+        <h1 style={{ marginRight: "auto" }}>Visits{run ? <span className="muted small"> · test run <span className="mono">{run.split(".").slice(2).join(".")}</span> <button type="button" className="small" onClick={() => setRun(null)}>Show all</button></span> : null}</h1>
         <select value={driver} onChange={(e) => setDriver(e.target.value)} aria-label="Driven by">
           <option value="">Any driver</option><option value="agent">Agent</option><option value="agent_then_human">Agent → human</option><option value="human_then_agent">Human → agent</option><option value="mixed">Mixed</option><option value="human">Human</option><option value="unknown">Unknown</option>
         </select>
         <select value={bucket} onChange={(e) => setBucket(e.target.value)} aria-label="Recommendation">{BUCKET_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <label className="small"><input type="checkbox" checked={agentsOnly} onChange={(e) => setAgentsOnly(e.target.checked)} /> Agents only</label>
+        <label className="small"><input type="checkbox" checked={testOnly} onChange={(e) => setTestOnly(e.target.checked)} /> Test runs only</label>
       </div>
       {error && <div className="banner warn">{error}</div>}
-      <div className="panel">{data ? <VisitsTable visits={data.visits} base="/m" mode={mode} /> : !error && <p className="muted">Loading…</p>}</div>
+      <div className="panel">{visits ? <VisitsTable visits={visits} base="/m" mode={mode} showLab /> : !error && <p className="muted">Loading…</p>}</div>
     </div>
   );
 }
@@ -238,7 +258,7 @@ export function MerchantVisitPage() {
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit</h1><Link to="/m/visits">← Visits</Link></div>
       {error && <div className="banner warn">{error}</div>}
-      {data && <MerchantVisitHeader v={data} />}
+      {data && <MerchantVisitHeader v={data} showLab />}
       {data ? <VisitDetailBody v={data} variant="merchant" orderLink={(a) => `/m/orders/${a}?mode=${mode}`} /> : !error && <p className="muted">Loading…</p>}
     </div>
   );
