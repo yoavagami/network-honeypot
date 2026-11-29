@@ -121,7 +121,7 @@ function MerchantRun({ label }: { label: string }) {
   return <TestRunDetailView d={d} visitBase="/merchant-traffic" full />;
 }
 
-/** A run on uHoney's own shop: scored by the honeypot's agent scorer (Agent scoring lab). */
+/** A run on uHoney's own shop: scored by the honeypot's agent scorer (Honeypot → Agent visits). */
 function HoneypotRun({ label }: { label: string }) {
   const navigate = useNavigate();
   const [run, setRun] = useState<LabRun | null | undefined>(undefined);
@@ -154,7 +154,7 @@ function HoneypotRun({ label }: { label: string }) {
             <thead><tr><th>Last seen</th><th>Recommendation</th><th>P(AI agent)</th><th>Agent</th><th>Requests</th><th>Network</th></tr></thead>
             <tbody>
               {visits.data.map((v) => (
-                <tr key={v.id} className="row-link" onClick={() => navigate(`/agents/${encodeURIComponent(v.id)}`)}>
+                <tr key={v.id} className="row-link" onClick={() => navigate(`/honeypot/agents/${encodeURIComponent(v.id)}`)}>
                   <td>{fmtTime(v.lastAt)}</td><td><AgentBadge bucket={v.score.bucket} /></td><td><ProbabilityBar p={v.score.probability} /></td>
                   <td className="mono">{v.score.agent ?? "—"}</td><td>{v.requestCount}</td><td>{v.network ?? "—"}{v.country ? ` · ${v.country}` : ""}</td>
                 </tr>

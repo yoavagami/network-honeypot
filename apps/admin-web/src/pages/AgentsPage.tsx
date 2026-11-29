@@ -100,11 +100,13 @@ export function AgentsPage() {
 
   return (
     <div>
-      <h1>Agent scoring lab</h1>
+      <h1>Agent visits <span className="muted" style={{ fontSize: "1rem", fontWeight: 400 }}>uhoney.shop</span></h1>
       <p className="muted" style={{ marginTop: "-.5rem" }}>
-        Probability that each visit was an AI agent, with the evidence. Scores are <strong>uncalibrated</strong> until tuned on labeled lab runs (<span className="mono">?lab=…</span>).
+        Visits to uHoney's own shop (uhoney.shop) — agents and bots that found it on their own — with the probability that each was an AI agent and the evidence.
+        Merchant sites' visits are in <Link to="/merchant-traffic">Traffic &amp; orders</Link>; labelled runs on any site are in <Link to="/test-runs">Test runs</Link>.
+        Scores are <strong>uncalibrated</strong> until tuned on labelled runs.
         Proof (a verified signature, an operator IP list, a known agent's page marker) overrides the score.{" "}
-        <Link to="/agents/signals">All score signals →</Link>
+        <Link to="/honeypot/agents/signals">All score signals →</Link>
       </p>
 
       <div className="tabs">
@@ -212,7 +214,7 @@ export function AgentsPage() {
             <tbody>
               {!visits && <tr><td colSpan={13} className="muted">Scoring…</td></tr>}
               {visits?.data.map((v) => (
-                <tr key={v.id} onClick={() => navigate(`/agents/${encodeURIComponent(v.id)}`)}>
+                <tr key={v.id} onClick={() => navigate(`/honeypot/agents/${encodeURIComponent(v.id)}`)}>
                   <td>{new Date(v.lastAt).toLocaleString()}</td>
                   {tab === "lab" && <td><LabCell lab={v.lab} verified={v.labVerified} /></td>}
                   <td><AgentBadge bucket={v.score.bucket} />{v.score.proven && <span className="muted"> ✓ proven</span>}</td>
@@ -255,7 +257,7 @@ export function AgentsPage() {
             <tbody>
               {!requests && <tr><td colSpan={9} className="muted">Scoring…</td></tr>}
               {requests?.map((r) => (
-                <tr key={r.requestId} onClick={() => navigate(`/agents/${encodeURIComponent(r.visitId)}`)}>
+                <tr key={r.requestId} onClick={() => navigate(`/honeypot/agents/${encodeURIComponent(r.visitId)}`)}>
                   <td>{new Date(r.at).toLocaleString()}</td>
                   <td className="mono">{r.method} {r.path}</td>
                   <td>{r.status}</td>

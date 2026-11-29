@@ -16,12 +16,12 @@ const DETECTION_NAV: NavItem[] = [
   { to: "/merchants", label: "Merchants" },
   { to: "/merchant-traffic", label: "Traffic & orders" },
   { to: "/test-runs", label: "Test runs" },
-  { to: "/agents", label: "Agent scoring lab" },
   { to: "/training-data", label: "Training data" },
 ];
 
 const HONEYPOT_NAV: NavItem[] = [
   { to: "/honeypot", label: "Overview", end: true },
+  { to: "/honeypot/agents", label: "Agent visits" },
   { to: "/honeypot/live", label: "Live stream" },
   { to: "/honeypot/requests", label: "Requests" },
   { to: "/honeypot/actors", label: "Actors" },

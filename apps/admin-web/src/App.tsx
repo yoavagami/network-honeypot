@@ -70,7 +70,7 @@ function MerchantRoutes() {
   );
 }
 
-const LEGACY_HONEYPOT = ["live", "requests", "overview", "actors", "detections", "alerts", "canaries", "vulnerabilities", "geography", "first-contact", "search", "events"];
+const LEGACY_HONEYPOT = ["agents", "live", "requests", "overview", "actors", "detections", "alerts", "canaries", "vulnerabilities", "geography", "first-contact", "search", "events"];
 
 /** /requests?x=1 → /honeypot/requests?x=1, keeping the path, query and hash. */
 function LegacyHoneypotRedirect() {
@@ -102,12 +102,12 @@ function AdminApp() {
         >
           {/* Agent detection (primary): the landing page */}
           <Route index element={<DetectionOverviewPage />} />
-          <Route path="agents" element={<AgentsPage />} />
-          <Route path="agents/signals" element={<AgentSignalsPage />} />
-          <Route path="agents/:id" element={<AgentVisitPage />} />
           {/* Honeypot (secondary): everything lives under /honeypot */}
           <Route path="honeypot">
             <Route index element={<OverviewPage />} />
+            <Route path="agents" element={<AgentsPage />} />
+            <Route path="agents/signals" element={<AgentSignalsPage />} />
+            <Route path="agents/:id" element={<AgentVisitPage />} />
             <Route path="live" element={<LiveStreamPage />} />
             <Route path="requests" element={<RequestsPage />} />
             <Route path="overview/ips" element={<IpsBreakdownPage />} />

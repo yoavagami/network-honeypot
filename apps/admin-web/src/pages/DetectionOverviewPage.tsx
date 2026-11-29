@@ -85,7 +85,6 @@ export function DetectionOverviewPage() {
       <p className="small">
         <Link to={`/merchant-traffic?mode=${mode}`}>Visits and orders →</Link>{" · "}
         <Link to="/test-runs">Test runs →</Link>{" · "}
-        <Link to="/agents">Agent scoring lab →</Link>{" · "}
         <Link to="/training-data">Training data →</Link>
       </p>
     </div>

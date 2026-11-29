@@ -18,7 +18,7 @@ export function AgentVisitPage() {
 
   return (
     <div>
-      <p><Link to="/agents">← Agent scoring lab</Link></p>
+      <p><Link to="/honeypot/agents">← Agent visits</Link></p>
       <h1>Visit <span className="mono">{v.id.slice(0, 40)}</span></h1>
       <p className="muted" style={{ marginTop: "-.5rem" }}>
         {new Date(v.firstAt).toLocaleString()} → {new Date(v.lastAt).toLocaleTimeString()} · {v.requestCount} requests · {v.network.organization ?? "unknown network"}

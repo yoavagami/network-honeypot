@@ -22,7 +22,7 @@ export function AgentPanel({ requestId }: { requestId: string }) {
             <AgentBadge bucket={s.bucket} />
             <ProbabilityBar p={s.probability} />
             <span>{TYPE_LABEL[s.type] ?? s.type}{s.agent ? <span className="mono"> · {s.agent}</span> : null}</span>
-            <Link to={`/agents/${encodeURIComponent(s.visitId)}`}>Full visit →</Link>
+            <Link to={`/honeypot/agents/${encodeURIComponent(s.visitId)}`}>Full visit →</Link>
           </div>
           <ReasonList reasons={s.reasons.slice(0, 6)} />
         </>
