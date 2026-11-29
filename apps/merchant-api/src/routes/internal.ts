@@ -38,6 +38,11 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     if (q.merchant_id && !MERCHANT_RE.test(q.merchant_id)) return null;
     return { merchantId: q.merchant_id || null, livemode: q.mode === "live" };
   };
+  // "Test runs only" (lab=1) or one run (run=<label>): the same filter for visits, orders and the overview.
+  const labFilterOf = (r: FastifyRequest) => {
+    const q = r.query as Record<string, string>;
+    return { labOnly: q.lab === "1", labLabel: q.run && /^[A-Za-z0-9._-]{1,64}$/.test(q.run) ? q.run : undefined };
+  };
   const tx = <T>(fn: (tx: MerchantTx) => Promise<T>) => deps.admin.begin(fn) as Promise<T>;
   const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
   const auditRow = (t: MerchantTx, merchantId: string, admin: string, action: string, detail: object = {}) =>
@@ -202,7 +207,7 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const days = Math.min(Math.max(Number((request.query as any).days) || 7, 1), 90);
-    return reply.send(await tx((t) => overview(t, s, days)));
+    return reply.send(await tx((t) => overview(t, s, days, labFilterOf(request))));
   });
   app.get("/internal/visits", async (request, reply) => {
     const s = scopeOf(request);
@@ -220,7 +225,7 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const q = request.query as Record<string, string>;
-    return reply.send({ orders: await tx((t) => listOrders(t, s, { decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
+    return reply.send({ orders: await tx((t) => listOrders(t, s, { ...labFilterOf(request), decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
   });
   app.get<{ Params: { id: string } }>("/internal/orders/:id", async (request, reply) => {
     const s = scopeOf(request);

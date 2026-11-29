@@ -489,6 +489,19 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(order).not.toHaveProperty("test_run_by_merchant");
     expect((await dash(A, "GET", "/m/api/orders?mode=test")).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
     expect((await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders.find((o: any) => o.order_id === "ord_mrun_1")?.test_run).toBe(run.label);
+    // "Test runs only" / one run filters orders and the overview, not just the visit list.
+    const allOrders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test`)).json().orders;
+    const labOrders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test&lab=1`)).json().orders;
+    expect(labOrders.length).toBeGreaterThan(0);
+    expect(labOrders.length).toBeLessThan(allOrders.length);
+    expect(labOrders.every((o: any) => o.test_run)).toBe(true);
+    expect((await internal("GET", `/internal/orders?merchant_id=${A.id}&mode=test&run=${run.label}`)).json().orders.map((o: any) => o.order_id)).toEqual(["ord_mrun_1"]);
+    const ovAll = (await internal("GET", `/internal/overview?merchant_id=${A.id}&mode=test`)).json();
+    const ovRun = (await internal("GET", `/internal/overview?merchant_id=${A.id}&mode=test&run=${run.label}`)).json();
+    const runVisitCount = (await internal("GET", `/internal/visits?merchant_id=${A.id}&mode=test&run=${run.label}`)).json().visits.length;
+    expect(ovRun.totals.visits).toBe(runVisitCount);
+    expect(ovRun.totals.visits).toBeLessThan(ovAll.totals.visits);
+    expect(ovRun.orders.assessed).toBe(1);
     expect(order.feedback).toEqual([expect.objectContaining({ outcome: "confirmed_agent", source: "lab", note: `Lab run ${run.label}`, actor: "uHoney" })]);
 
     // A uHoney admin creates a manual (human) run for the merchant; the admin sees every run, the

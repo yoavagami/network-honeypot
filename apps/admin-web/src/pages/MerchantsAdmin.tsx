@@ -210,11 +210,11 @@ export function MerchantTrafficPage() {
   useEffect(() => { adminMerchants.list("approved").then((r) => setMerchants(r.merchants)).catch(() => {}); }, []);
   useEffect(() => {
     setData(null); setError(null);
-    const p = { merchant_id: merchantId || undefined, mode };
+    const p = { merchant_id: merchantId || undefined, mode, lab: labOnly ? "1" : undefined, run: run || undefined };
     Promise.all([adminMerchants.overview(p), adminMerchants.orders(p)])
       .then(([overview, o]) => setData({ overview, orders: o.orders }))
       .catch((e) => setError(errText(e)));
-  }, [merchantId, mode]);
+  }, [merchantId, mode, labOnly, run]);
   // Visits page by page (there can be hundreds): newest first, "Load more" for older.
   const visits = usePaged<VisitRow>(
     (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
@@ -236,6 +236,7 @@ export function MerchantTrafficPage() {
       {error && <div className="banner warn">{error}</div>}
       <p className="small muted" style={{ marginTop: 0 }}>Creating runs and their results: <Link to={`/test-runs${merchantId ? `?site=${merchantId}` : ""}`}>Test runs →</Link></p>
       {run && <p className="small">Showing visits of test run <Link className="mono" to={`/test-runs/${encodeURIComponent(run)}`}>{run}</Link> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
+      {(labOnly || run) && <div className="banner" style={{ marginBottom: "1rem" }}>Everything below — totals, funnel, visits and orders — is limited to {run ? <>test run <span className="mono">{run}</span></> : "test-run traffic"}.</div>}
       {!data ? <p className="muted">Loading…</p> : <>
         <OverviewPanels data={data.overview} />
         <div className="tabs">

@@ -11,9 +11,21 @@ const AGENT_DRIVERS = ["agent", "agent_then_human", "human_then_agent", "mixed"]
 
 const merchantFilter = (tx: MerchantTx, s: Scope, col = "merchant_id") => (s.merchantId ? tx`AND ${tx(col)} = ${s.merchantId}` : tx``);
 
-export async function overview(tx: MerchantTx, s: Scope, days: number) {
+/** Test-run filter shared by lists and the overview: visits from a signed run (typed ?lab= labels don't count), or one run's visits. */
+export interface LabFilter { labOnly?: boolean; labLabel?: string }
+const visitLabFilter = (tx: MerchantTx, f: LabFilter, alias?: string) => {
+  const c = (col: string) => tx(alias ? `${alias}.${col}` : col);
+  if (f.labLabel) return tx`AND ${c("lab_verified")} AND ${c("lab_label")} = ${f.labLabel}`;
+  if (f.labOnly) return tx`AND ${c("lab_verified")} AND ${c("lab_label")} IS NOT NULL`;
+  return tx``;
+};
+/** The same filter for an assessment (order), through the visit it came from. */
+const orderLabFilter = (tx: MerchantTx, f: LabFilter, visitCol: string) =>
+  f.labOnly || f.labLabel ? tx`AND EXISTS (SELECT 1 FROM merchant_visits lv WHERE lv.visit_id = ${tx(visitCol)} ${visitLabFilter(tx, f, "lv")})` : tx``;
+
+export async function overview(tx: MerchantTx, s: Scope, days: number, lab: LabFilter = {}) {
   const since = new Date(Date.now() - days * 86400_000);
-  const mf = merchantFilter(tx, s);
+  const mf = tx`${merchantFilter(tx, s)} ${visitLabFilter(tx, lab)}`;
   const [totals] = await tx<{ visits: number; agent_visits: number; verified_agent_visits: number; checkouts: number; agent_checkouts: number }[]>`
     SELECT count(*)::int AS visits,
            count(*) FILTER (WHERE driver = ANY(${AGENT_DRIVERS}) OR probability >= 0.7)::int AS agent_visits,
@@ -34,7 +46,7 @@ export async function overview(tx: MerchantTx, s: Scope, days: number) {
            count(*) FILTER (WHERE v.reached_checkout)::int AS reached_checkout,
            count(*) FILTER (WHERE v.reached_pay)::int AS reached_pay,
            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM assessments a WHERE a.visit_id = v.visit_id))::int AS assessed
-    FROM merchant_visits v WHERE v.livemode = ${s.livemode} AND v.last_at >= ${since} ${merchantFilter(tx, s, "v.merchant_id")}
+    FROM merchant_visits v WHERE v.livemode = ${s.livemode} AND v.last_at >= ${since} ${merchantFilter(tx, s, "v.merchant_id")} ${visitLabFilter(tx, lab, "v")}
     GROUP BY v.driver ORDER BY visits DESC`;
   const daily = await tx<{ day: string; visits: number; agent_visits: number }[]>`
     SELECT to_char(date_trunc('day', last_at), 'YYYY-MM-DD') AS day, count(*)::int AS visits,
@@ -45,7 +57,7 @@ export async function overview(tx: MerchantTx, s: Scope, days: number) {
     SELECT count(*)::int AS assessed,
            count(*) FILTER (WHERE decision = 'confirm')::int AS confirm,
            count(*) FILTER (WHERE decision = 'block')::int AS block
-    FROM assessments WHERE livemode = ${s.livemode} AND created_at >= ${since} ${mf}`;
+    FROM assessments WHERE livemode = ${s.livemode} AND created_at >= ${since} ${merchantFilter(tx, s)} ${orderLabFilter(tx, lab, "assessments.visit_id")}`;
   return { days, totals: { ...totals!, agent_share: totals!.visits ? totals!.agent_visits / totals!.visits : 0 }, drivers, agents, funnel, daily, orders };
 }
 
@@ -66,7 +78,7 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
       ${f.driver ? tx`AND v.driver = ${f.driver}` : tx``}
       ${f.agentsOnly ? tx`AND (v.driver = ANY(${AGENT_DRIVERS}) OR v.probability >= 0.7)` : tx``}
       ${f.bucket ? tx`AND v.bucket = ${f.bucket}` : tx``}
-      ${f.labOnly ? tx`AND v.lab_label IS NOT NULL` : tx``}
+      ${f.labOnly ? tx`AND v.lab_verified AND v.lab_label IS NOT NULL` : tx``}
       ${f.labPrefix ? tx`AND v.lab_verified AND starts_with(v.lab_label, ${f.labPrefix})` : tx``}
       ${f.labLabel ? tx`AND v.lab_verified AND v.lab_label = ${f.labLabel}` : tx``}
       ${f.ownRunsOnly && (f.labPrefix || f.labLabel) ? tx`AND EXISTS (SELECT 1 FROM merchant_lab_runs r WHERE r.label = v.lab_label AND r.merchant_id = v.merchant_id AND r.created_by_kind = 'merchant')` : tx``}
@@ -75,7 +87,7 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
     ORDER BY v.last_at DESC LIMIT ${limit}`;
 }
 
-export interface OrderFilters { decision?: string; driver?: string; before?: string; limit?: number }
+export interface OrderFilters extends LabFilter { decision?: string; driver?: string; before?: string; limit?: number }
 
 export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -83,7 +95,7 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
     SELECT a.assessment_id, a.merchant_id, m.company, a.livemode, a.order_id, a.amount, a.currency, a.visit_id, a.final, a.token_status,
            a.created_at, a.updated_at, a.response->>'driver' AS driver, a.decision,
            (a.response->>'score')::float AS score, a.response->'agent' AS agent,
-           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified AND v.lab_label LIKE 'm.%') AS test_run,
+           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified) AS test_run,
            EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
                    WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant,
            (SELECT f.outcome FROM feedback f WHERE f.assessment_id = a.assessment_id ORDER BY f.created_at DESC LIMIT 1) AS outcome
@@ -91,6 +103,7 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
     WHERE a.livemode = ${s.livemode} ${merchantFilter(tx, s, "a.merchant_id")}
       ${f.decision ? tx`AND a.decision = ${f.decision}` : tx``}
       ${f.driver ? tx`AND a.response->>'driver' = ${f.driver}` : tx``}
+      ${orderLabFilter(tx, f, "a.visit_id")}
       ${f.before ? tx`AND a.created_at < ${new Date(f.before)}` : tx``}
     ORDER BY a.created_at DESC LIMIT ${limit}`;
 }
@@ -98,7 +111,7 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
 export async function getOrder(tx: MerchantTx, s: Scope, assessmentId: string) {
   const [a] = await tx`
     SELECT a.assessment_id, a.merchant_id, m.company, a.visit_id, a.token_status, a.header_count, a.server_ms, a.response, a.final, a.created_at,
-           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified AND v.lab_label LIKE 'm.%') AS test_run,
+           (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified) AS test_run,
            EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
                    WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant
     FROM assessments a JOIN merchants m USING (merchant_id)
