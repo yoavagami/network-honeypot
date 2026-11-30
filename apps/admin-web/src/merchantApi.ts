@@ -41,7 +41,15 @@ export interface MlStatus {
   enabled: boolean;
   settings: { scoring: boolean; api: boolean; version: string | null; updated_at: string | null; updated_by: string | null };
   active_version: string | null; load_error: string | null; feature_version: string; models_dir: string;
+  training: MlTraining | null;
   versions: Array<{ version: string; status: string; feature_version: string; created_at: string | null; heads: string[] }>;
+}
+export interface MlTraining {
+  snapshot: string | null; visits: number | null; runs: number | null; groups: number | null; human_visits: number; automated_visits: number;
+  validation: { method: string; folds: number | null; roc_auc: number | null; live_roc_auc: number | null };
+  requirements: Array<{ what: string; have: number; need: number; ok: boolean }>;
+  other_gaps: string[];
+  enough: boolean;
 }
 export const mlApi = {
   status: () => request<MlStatus>("/api/ml"),

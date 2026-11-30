@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MlOrderPanel, MlVisitPanel, MODEL_AGENT_OPTIONS, MODEL_FILTER_OPTIONS, ShowMlToggle, useShowMl } from "../components/MlControls.js";
+import { MlAccuracyNote, MlOrderPanel, MlVisitPanel, MODEL_AGENT_OPTIONS, MODEL_FILTER_OPTIONS, ShowMlToggle, useShowMl } from "../components/MlControls.js";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
 import { moreLabel, usePaged } from "../hooks/usePaged.js";
@@ -240,6 +240,7 @@ export function MerchantTrafficPage() {
         {showMl && <select value={modelAgent} onChange={(e) => set("model_agent", e.target.value)} aria-label="ML agent filter">{MODEL_AGENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
         <ModeToggle mode={mode} onChange={(m) => set("mode", m)} />
       </div>
+      <MlAccuracyNote status={mlStatus} />
       {error && <div className="banner warn">{error}</div>}
       <p className="small muted" style={{ marginTop: 0 }}>Creating runs and their results: <Link to={`/test-runs${merchantId ? `?site=${merchantId}` : ""}`}>Test runs →</Link></p>
       {run && <p className="small">Showing visits of test run <Link className="mono" to={`/test-runs/${encodeURIComponent(run)}`}>{run}</Link> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
@@ -280,6 +281,7 @@ export function MerchantTrafficVisitPage() {
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><ShowMlToggle checked={showMl} onChange={setShowMl} status={mlStatus} /><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d && <MerchantVisitHeader v={d} showLab />}
+      {d && showMl && <MlAccuracyNote status={mlStatus} />}
       {d && showMl && <MlVisitPanel m={d.model} rulesP={d.score.probability} atPay={d.merchant?.assessments} />}
       {d ? <VisitDetailBody v={d} variant="merchant-admin" orderLink={(a) => `/merchant-traffic/orders/${a}?mode=${mode}`} /> : !error && <p className="muted">Loading…</p>}
     </div>
@@ -301,6 +303,7 @@ export function MerchantTrafficOrderPage() {
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><ShowMlToggle checked={showMl} onChange={setShowMl} status={mlStatus} /><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
+      {d && showMl && <MlAccuracyNote status={mlStatus} />}
       {d && showMl && <MlOrderPanel m={d.model_at_pay} rulesP={d.response.score} />}
       {d ? <OrderDetailView d={d} base="/merchant-traffic" mode={mode} onSetOutcome={setOutcome} /> : !error && <p className="muted">Loading…</p>}
     </div>

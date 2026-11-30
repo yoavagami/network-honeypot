@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { mlApi, type MlStatus, type MlVisit, type OrderDetail, type OrderRow, type VisitRow } from "../merchantApi.js";
+import { Link } from "react-router-dom";
+import { mlApi, type MlStatus, type MlTraining, type MlVisit, type OrderDetail, type OrderRow, type VisitRow } from "../merchantApi.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { ProbabilityBar } from "./AgentBadge.js";
 
@@ -188,5 +189,65 @@ export function MlSettingsCard() {
         </>
       )}
     </div>
+  );
+}
+
+const REQ_LABEL: Record<string, string> = {
+  "L1 human runs": "Human test runs", "L1 human visits": "Human visits", "L1 agent runs": "Agent test runs",
+};
+const reqLabel = (w: string) => REQ_LABEL[w] ?? w;
+
+/** ML model settings: what the loaded model was trained and validated on, against the minimum for an accurate model. */
+export function MlTrainingPanel({ t, version }: { t: MlTraining | null; version: string | null }) {
+  if (!t) return null;
+  const short = t.requirements.filter((r) => !r.ok);
+  return (
+    <div className="panel">
+      <h2>Training &amp; validation data {version ? <span className="muted small mono">({version})</span> : null}</h2>
+      <div className={`banner ${t.enough ? "" : "warn"}`} style={{ marginBottom: ".75rem" }}>
+        {t.enough
+          ? "Enough data: the model passed all its accuracy gates."
+          : <>Not enough data yet: <strong>the ML score isn't accurate</strong> and is shown for comparison only. {short.length ? `Missing: ${short.map((r) => `${r.need - r.have} more ${reqLabel(r.what).toLowerCase()}`).join(", ")}.` : ""}</>}
+      </div>
+      <dl className="kv">
+        <dt>Trained and validated on</dt>
+        <dd>{t.visits ?? "—"} labelled visits ({t.automated_visits} automated, {t.human_visits} human) from {t.runs ?? "—"} runs{t.snapshot ? `, snapshot ${t.snapshot}` : ""}</dd>
+        <dt>Validation set</dt>
+        <dd>
+          Every labelled visit, scored out of fold{t.validation.folds ? ` in ${t.validation.folds} folds` : ""}: a model that never saw its run or browser session scores it
+          {t.groups ? ` (${t.groups} independent groups)` : ""}. While data is this small there is no separate hold-out set.
+        </dd>
+        {t.validation.roc_auc != null && <><dt>Result on that set</dt><dd>ROC-AUC {t.validation.roc_auc.toFixed(2)}{t.validation.live_roc_auc != null ? ` (rules on the same visits: ${t.validation.live_roc_auc.toFixed(2)})` : ""}. Indicative only until the minimums below are met.</dd></>}
+      </dl>
+      <h3>Minimum for an accurate model</h3>
+      <table>
+        <thead><tr><th>Needed</th><th>Have</th><th>Minimum</th><th></th></tr></thead>
+        <tbody>
+          {t.requirements.map((r) => (
+            <tr key={r.what}><td>{reqLabel(r.what)}</td><td>{r.have}</td><td>{r.need}</td><td>{r.ok ? <span className="badge low">enough</span> : <span className="badge medium">not enough</span>}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted">
+        Why these numbers: about 300 human visits with no false alarm are needed to say "flags at most 1% of real shoppers" with 95% confidence,
+        and about 150 runs of each kind so the score doesn't learn one task, site or browser.
+      </p>
+      {t.other_gaps.length > 0 && <ul className="small muted">{t.other_gaps.map((g) => <li key={g}>{g}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** Under "Show ML data": says plainly when the model's training data is too small for its score to be accurate. */
+export function MlAccuracyNote({ status }: { status: MlStatus | null }) {
+  const t = status?.training;
+  if (!mlScoring(status) || !t || t.enough) return null;
+  const humans = t.requirements.find((r) => r.what === "L1 human visits");
+  const agents = t.requirements.find((r) => r.what === "L1 agent runs");
+  return (
+    <p className="small" style={{ margin: "-.25rem 0 .75rem", color: "var(--warn, #b26b00)" }}>
+      ⚠ ML data isn't accurate yet: the model was trained on only {t.visits ?? "?"} labelled visits ({t.human_visits} human).
+      {humans || agents ? ` It needs at least ${[humans && `${humans.need} human visits`, agents && `${agents.need} agent runs`].filter(Boolean).join(" and ")}.` : ""}
+      {" "}Use the ML columns for comparison only. <Link to="/settings/ml">Details →</Link>
+    </p>
   );
 }

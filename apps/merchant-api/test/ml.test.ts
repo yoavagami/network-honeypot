@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkParity, listBundles, loadBundle, scoreFeatures } from "../src/ml/bundle.js";
+import { checkParity, listBundles, loadBundle, scoreFeatures, trainingSummary } from "../src/ml/bundle.js";
 import { apiModel, MlRuntime } from "../src/ml/runtime.js";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures/ml-bundle", import.meta.url));
@@ -65,5 +65,24 @@ describe("ML runtime switches", () => {
     expect(m).toEqual({ version: VERSION, status: "shadow", score: 0.9, agent: "comet", location: "cloud", reasons: [{ feature: "a", direction: "automated" }, { feature: "b", direction: "human" }] });
     expect(apiModel({ version: VERSION, p_automated: 0.2, agent: "comet", location: "cloud" })).toMatchObject({ agent: null, location: null });
     expect(apiModel(null)).toBeUndefined();
+  });
+});
+
+describe("ML training summary (shown next to the score)", () => {
+  const base = { schema: "uhoney-model/1", version: VERSION, status: "shadow" as const, feature_version: "f1", features: [], heads: {} };
+  const labels = { usable_visits: 29, runs: 20, groups: 14, by_tier: [{ y_kind: "ai_agent", visits: 19 }, { y_kind: "human", visits: 10 }] };
+  it("reads have/need from an older bundle's gate lines", () => {
+    const t = trainingSummary({ ...base, trained_on: { snapshot: "2026-11-30", labels, gates: { passed: false, failed: ["L1 human runs: 6/150", "L1 human visits: 10/300", "L1 agent runs: 14/150", "human FPR 1.0% not measurable (indicative only)"] } } });
+    expect(t).toMatchObject({ enough: false, visits: 29, human_visits: 10, automated_visits: 19, runs: 20 });
+    expect(t.requirements).toEqual([
+      { what: "L1 human runs", have: 6, need: 150, ok: false }, { what: "L1 human visits", have: 10, need: 300, ok: false }, { what: "L1 agent runs", have: 14, need: 150, ok: false },
+    ]);
+    expect(t.other_gaps).toEqual(["human FPR 1.0% not measurable (indicative only)"]);
+  });
+  it("prefers a newer bundle's structured sufficiency and validation", () => {
+    const t = trainingSummary({ ...base, trained_on: { labels, gates: { passed: true, failed: [] }, sufficiency: [{ what: "L1 human visits", have: 320, need: 300, ok: true }, { what: "L3 runs: comet", have: 3, need: 30, ok: false }],
+      validation: { method: "out-of-fold", folds: 5, roc_auc: 0.97, live_roc_auc: 0.9, human_visits: 320, automated_visits: 400 } } });
+    expect(t).toMatchObject({ enough: true, human_visits: 320, validation: { folds: 5, roc_auc: 0.97 } });
+    expect(t.requirements).toEqual([{ what: "L1 human visits", have: 320, need: 300, ok: true }]);   // only the human/agent (L1) minimums
   });
 });

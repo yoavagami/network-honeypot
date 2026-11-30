@@ -1,8 +1,9 @@
-import { MlSettingsCard, useShowMlPreference } from "../components/MlControls.js";
+import { MlSettingsCard, MlTrainingPanel, useMlStatus, useShowMlPreference } from "../components/MlControls.js";
 
 /** Agent detection → ML model settings (docs/ML.md): the model's switches, and this browser's display choice. */
 export function MlSettingsPage() {
   const [show, setShow] = useShowMlPreference();
+  const [status] = useMlStatus();
   return (
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>ML model settings</h1></div>
@@ -10,6 +11,7 @@ export function MlSettingsPage() {
         The ML model runs next to the rules for comparison (shadow). It never changes a decision. Changes apply within 30 seconds and are logged.
       </p>
       <MlSettingsCard />
+      <MlTrainingPanel t={status?.training ?? null} version={status?.active_version ?? status?.settings.version ?? null} />
       <div className="panel">
         <h2>Show ML data in this dashboard</h2>
         <p className="small muted" style={{ marginTop: 0 }}>
