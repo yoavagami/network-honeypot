@@ -233,12 +233,15 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const q = request.query as Record<string, string>;
-    return reply.send({ orders: await tx((t) => listOrders(t, s, { ...labFilterOf(request), decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50 })) });
+    const mlOn = ml().enabled;
+    const modelFilter = ["disagree", "automated", "human", "scored"].includes(q.model ?? "") ? (q.model as "disagree") : undefined;
+    return reply.send({ orders: await tx((t) => listOrders(t, s, { ...labFilterOf(request), decision: q.decision || undefined, driver: q.driver || undefined, before: q.before, limit: Number(q.limit) || 50,
+      includeModel: mlOn, model: mlOn ? modelFilter : undefined, modelAgent: mlOn && /^[a-z_]{1,40}$/.test(q.model_agent ?? "") ? q.model_agent : undefined })) });
   });
   app.get<{ Params: { id: string } }>("/internal/orders/:id", async (request, reply) => {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
-    const out = await tx((t) => getOrder(t, s, request.params.id));
+    const out = await tx((t) => getOrder(t, s, request.params.id, ml().enabled));
     return out ? reply.send(out) : notFound(reply);
   });
 

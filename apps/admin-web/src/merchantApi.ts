@@ -52,6 +52,8 @@ export interface OrderRow {
   token_status: string; created_at: string; driver: string; decision: string | null; score: number; agent: { id: string; operator: string | null; verified: boolean } | null; outcome: string | null;
   /** The test run this order came from (merchants: only runs they created). */
   test_run?: string | null;
+  /** Shadow ML model's score as of Pay (only when ML is on for this server). */
+  model_score?: number | null; model_agent?: string | null; model_location?: string | null; model_version?: string | null;
 }
 export interface Overview {
   days: number;
@@ -65,6 +67,7 @@ export interface Overview {
 export interface OrderDetail {
   assessment_id: string; merchant_id: string; company: string; visit_id: string | null; token_status: string; header_count: number; server_ms: number; final: boolean; created_at: string;
   test_run?: string | null;
+  model_at_pay?: { version: string; p_automated?: number; p_non_browser?: number; agent?: string; agent_p?: number; location?: string; location_p?: number; reasons?: MlReason[] } | null;
   response: Record<string, any>; feedback: Array<{ outcome: string; note: string | null; source: "api" | "dashboard" | "lab"; actor: string | null; created_at: string }>;
 }
 /** A merchant test run (merchant-api labRuns.ts) with what was seen. */
@@ -119,7 +122,7 @@ export const adminMerchants = {
   overview: (p: { merchant_id?: string; mode: Mode; days?: number; lab?: string; run?: string }) => request<Overview>(`/api/merchant-data/overview${qs(p)}`),
   visits: (p: { merchant_id?: string; mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; model?: string; model_agent?: string; before?: string; limit?: number }) => request<{ visits: VisitRow[] }>(`/api/merchant-data/visits${qs(p)}`),
   visit: (id: string, mode: Mode) => request<AgentVisitDetail>(`/api/merchant-data/visits/${id}${qs({ mode })}`),
-  orders: (p: { merchant_id?: string; mode: Mode; decision?: string; lab?: string; run?: string }) => request<{ orders: OrderRow[] }>(`/api/merchant-data/orders${qs(p)}`),
+  orders: (p: { merchant_id?: string; mode: Mode; decision?: string; lab?: string; run?: string; model?: string; model_agent?: string }) => request<{ orders: OrderRow[] }>(`/api/merchant-data/orders${qs(p)}`),
   order: (id: string, mode: Mode) => request<OrderDetail>(`/api/merchant-data/orders/${id}${qs({ mode })}`),
   setOutcome: (id: string, mode: Mode, outcome: string, note?: string) => request<{ ok: true }>(`/api/merchant-data/orders/${id}/outcome${qs({ mode })}`, { method: "POST", body: JSON.stringify({ outcome, note: note || undefined }) }),
   testRun: (label: string) => request<TestRunDetail>(`/api/merchant-data/lab-runs/${encodeURIComponent(label)}`),

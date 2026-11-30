@@ -99,7 +99,7 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
     ORDER BY v.last_at DESC LIMIT ${limit}`;
 }
 
-export interface OrderFilters extends LabFilter { decision?: string; driver?: string; before?: string; limit?: number }
+export interface OrderFilters extends LabFilter { decision?: string; driver?: string; before?: string; limit?: number; includeModel?: boolean; model?: ModelFilter; modelAgent?: string }
 
 export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -111,8 +111,15 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
            EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
                    WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant,
            (SELECT f.outcome FROM feedback f WHERE f.assessment_id = a.assessment_id ORDER BY f.created_at DESC LIMIT 1) AS outcome
+           ${f.includeModel ? tx`, (a.model_at_pay->>'p_automated')::float AS model_score, a.model_at_pay->>'agent' AS model_agent,
+                                   a.model_at_pay->>'location' AS model_location, a.model_at_pay->>'version' AS model_version` : tx``}
     FROM assessments a JOIN merchants m USING (merchant_id)
     WHERE a.livemode = ${s.livemode} ${merchantFilter(tx, s, "a.merchant_id")}
+      ${f.includeModel && f.model === "scored" ? tx`AND a.model_at_pay IS NOT NULL` : tx``}
+      ${f.includeModel && f.model === "automated" ? tx`AND (a.model_at_pay->>'p_automated')::float >= 0.5` : tx``}
+      ${f.includeModel && f.model === "human" ? tx`AND (a.model_at_pay->>'p_automated')::float < 0.5` : tx``}
+      ${f.includeModel && f.model === "disagree" ? tx`AND a.model_at_pay IS NOT NULL AND ((a.model_at_pay->>'p_automated')::float >= 0.5) <> ((a.response->>'score')::float >= 0.5)` : tx``}
+      ${f.includeModel && f.modelAgent ? tx`AND (a.model_at_pay->>'p_automated')::float >= 0.5 AND a.model_at_pay->>'agent' = ${f.modelAgent}` : tx``}
       ${f.decision ? tx`AND a.decision = ${f.decision}` : tx``}
       ${f.driver ? tx`AND a.response->>'driver' = ${f.driver}` : tx``}
       ${orderLabFilter(tx, f, "a.visit_id")}
@@ -120,9 +127,10 @@ export async function listOrders(tx: MerchantTx, s: Scope, f: OrderFilters) {
     ORDER BY a.created_at DESC LIMIT ${limit}`;
 }
 
-export async function getOrder(tx: MerchantTx, s: Scope, assessmentId: string) {
+export async function getOrder(tx: MerchantTx, s: Scope, assessmentId: string, includeModel = false) {
   const [a] = await tx`
     SELECT a.assessment_id, a.merchant_id, m.company, a.visit_id, a.token_status, a.header_count, a.server_ms, a.response, a.final, a.created_at,
+           ${includeModel ? tx`a.model_at_pay,` : tx``}
            (SELECT v.lab_label FROM merchant_visits v WHERE v.visit_id = a.visit_id AND v.lab_verified) AS test_run,
            EXISTS (SELECT 1 FROM merchant_visits v JOIN merchant_lab_runs r ON r.label = v.lab_label AND r.merchant_id = v.merchant_id
                    WHERE v.visit_id = a.visit_id AND v.lab_verified AND r.created_by_kind = 'merchant') AS test_run_by_merchant

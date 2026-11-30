@@ -273,6 +273,9 @@ $SSH "cd $REMOTE_DIR && set -a && source .env && set +a && \
 echo "==> Backfilling merchant visit features (training dataset; updates features only, never re-scores)"
 $SSH "cd $REMOTE_DIR && docker compose exec -T merchant-api node_modules/.bin/tsx apps/merchant-api/src/scoring/backfillFeatures.ts" \
   || echo "    WARNING: feature backfill failed — new visits still get features as they are scored"
+echo "==> Backfilling features as of Pay for earlier orders (ML backtest; never changes an assessment's decision)"
+$SSH "cd $REMOTE_DIR && docker compose exec -T merchant-api node_modules/.bin/tsx apps/merchant-api/src/ml/backfillPay.ts" \
+  || echo "    WARNING: at-Pay feature backfill failed — new orders still get them at Pay"
 
 echo "==> Verifying"
 VERIFY_URL="http://localhost/"

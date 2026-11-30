@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MlVisitPanel, MODEL_AGENT_OPTIONS, MODEL_FILTER_OPTIONS, ShowMlToggle, useShowMl } from "../components/MlControls.js";
+import { MlOrderPanel, MlVisitPanel, MODEL_AGENT_OPTIONS, MODEL_FILTER_OPTIONS, ShowMlToggle, useShowMl } from "../components/MlControls.js";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
 import { moreLabel, usePaged } from "../hooks/usePaged.js";
@@ -215,10 +215,10 @@ export function MerchantTrafficPage() {
   useEffect(() => {
     setData(null); setError(null);
     const p = { merchant_id: merchantId || undefined, mode, lab: labOnly ? "1" : undefined, run: run || undefined };
-    Promise.all([adminMerchants.overview(p), adminMerchants.orders(p)])
+    Promise.all([adminMerchants.overview(p), adminMerchants.orders({ ...p, model: model || undefined, model_agent: modelAgent || undefined })])
       .then(([overview, o]) => setData({ overview, orders: o.orders }))
       .catch((e) => setError(errText(e)));
-  }, [merchantId, mode, labOnly, run]);
+  }, [merchantId, mode, labOnly, run, model, modelAgent]);
   // Visits page by page (there can be hundreds): newest first, "Load more" for older.
   const visits = usePaged<VisitRow>(
     (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, model: model || undefined, model_agent: modelAgent || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
@@ -243,7 +243,7 @@ export function MerchantTrafficPage() {
       {error && <div className="banner warn">{error}</div>}
       <p className="small muted" style={{ marginTop: 0 }}>Creating runs and their results: <Link to={`/test-runs${merchantId ? `?site=${merchantId}` : ""}`}>Test runs →</Link></p>
       {run && <p className="small">Showing visits of test run <Link className="mono" to={`/test-runs/${encodeURIComponent(run)}`}>{run}</Link> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
-      {showMl && (model || modelAgent) && <div className="banner" style={{ marginBottom: "1rem" }}>The ML filters apply to the visits list only (totals, funnel and orders are unfiltered).</div>}
+      {showMl && (model || modelAgent) && <div className="banner" style={{ marginBottom: "1rem" }}>The ML filters apply to the visits and orders lists (totals and funnel are unfiltered).</div>}
       {(labOnly || run) && <div className="banner" style={{ marginBottom: "1rem" }}>Everything below — totals, funnel, visits and orders — is limited to {run ? <>test run <span className="mono">{run}</span></> : "test-run traffic"}.</div>}
       {!data ? <p className="muted">Loading…</p> : <>
         <OverviewPanels data={data.overview} />
@@ -259,7 +259,7 @@ export function MerchantTrafficPage() {
                   {visits.hasMore && <div className="load-more"><button type="button" onClick={visits.loadMore} disabled={visits.loading}>{moreLabel(visits.rows.length, visits.loading)}</button></div>}
                 </>
               : visits.error ? <div className="banner warn">{visits.error}</div> : <p className="muted">Loading…</p>)
-            : <OrdersTable orders={data.orders} base="/merchant-traffic" showMerchant={!merchantId} mode={mode} />}
+            : <OrdersTable orders={data.orders} base="/merchant-traffic" showMerchant={!merchantId} showModel={showMl} mode={mode} />}
         </div>
       </>}
     </div>
@@ -296,10 +296,12 @@ export function MerchantTrafficOrderPage() {
   const load = () => adminMerchants.order(id!, mode).then(setD).catch((e) => setError(errText(e)));
   useEffect(() => { void load(); }, [id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const setOutcome = async (outcome: string, note: string) => { await adminMerchants.setOutcome(id!, mode, outcome, note); await load(); };
+  const [showMl, setShowMl, mlStatus] = useShowMl();
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Order {d ? `${d.response.order.id} · ${d.company}` : ""}</h1><ShowMlToggle checked={showMl} onChange={setShowMl} status={mlStatus} /><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
+      {d && showMl && <MlOrderPanel m={d.model_at_pay} rulesP={d.response.score} />}
       {d ? <OrderDetailView d={d} base="/merchant-traffic" mode={mode} onSetOutcome={setOutcome} /> : !error && <p className="muted">Loading…</p>}
     </div>
   );
