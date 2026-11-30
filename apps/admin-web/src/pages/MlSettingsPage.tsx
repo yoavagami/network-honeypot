@@ -1,6 +1,6 @@
 import { MlSettingsCard, useShowMlPreference } from "../components/MlControls.js";
 
-/** Administration → ML model settings (docs/ML.md): the model's switches, and this browser's display choice. */
+/** Agent detection → ML model settings (docs/ML.md): the model's switches, and this browser's display choice. */
 export function MlSettingsPage() {
   const [show, setShow] = useShowMlPreference();
   return (

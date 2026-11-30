@@ -17,6 +17,8 @@ const DETECTION_NAV: NavItem[] = [
   { to: "/merchant-traffic", label: "Traffic & orders" },
   { to: "/test-runs", label: "Test runs" },
   { to: "/training-data", label: "Training data" },
+  // Every admin sees it; only a superadmin can change the switches (the API enforces it).
+  { to: "/settings/ml", label: "ML model settings" },
 ];
 
 const HONEYPOT_NAV: NavItem[] = [
@@ -36,18 +38,16 @@ const HONEYPOT_NAV: NavItem[] = [
 
 // Only rendered for superadmins. Hiding the link is convenience; the real gate is the API's 404.
 const SUPERADMIN_NAV: NavItem[] = [{ to: "/access-log", label: "Access log" }];
-// Every admin sees settings pages; only a superadmin can change them (the API enforces it).
-const SETTINGS_NAV: NavItem[] = [{ to: "/settings/ml", label: "ML model settings" }];
 
 const AREA_INFO: Record<Area, { name: string; blurb: string }> = {
   detection: { name: "Agent detection", blurb: "Is this visitor to a merchant's shop an AI agent?" },
   honeypot: { name: "Honeypot", blurb: "Who is attacking our decoy site?" },
-  admin: { name: "Administration", blurb: "Console access, audit and settings." },
+  admin: { name: "Administration", blurb: "Console access and audit." },
 };
 
 export function areaOf(pathname: string): Area {
   if (pathname === "/honeypot" || pathname.startsWith("/honeypot/")) return "honeypot";
-  if (pathname.startsWith("/access-log") || pathname.startsWith("/settings")) return "admin";
+  if (pathname.startsWith("/access-log")) return "admin";
   return "detection";
 }
 
@@ -106,10 +106,11 @@ export function Layout() {
           {honeypotOpen && <NavGroup items={HONEYPOT_NAV} />}
         </section>
 
-        <section className="nav-group area-admin">
-          {role === "superadmin" && <NavGroup items={SUPERADMIN_NAV} />}
-          <NavGroup items={SETTINGS_NAV} />
-        </section>
+        {role === "superadmin" && (
+          <section className="nav-group area-admin">
+            <NavGroup items={SUPERADMIN_NAV} />
+          </section>
+        )}
 
         <div className="footer">
           <div style={{ marginBottom: ".5rem" }}>{username}</div>
