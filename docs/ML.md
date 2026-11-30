@@ -12,7 +12,7 @@ alone.
 | Level | Where | What it does |
 |---|---|---|
 | **Master** | `ML_ENABLED=true` in the server `.env` (default **off**), then restart merchant-api | Off: no model is loaded, nothing is scored or stored, and the dashboard shows no ML controls. **This is the emergency stop.** |
-| **Score with the model** | Dashboard → Administration → **ML model settings** (superadmin) | Score every visit (live and test keys, lab or not) and every Pay request, and store the result. Takes effect within 30 s, no restart. |
+| **Score with the model** | Dashboard → Administration → **ML model settings** (every admin sees it; only a superadmin changes it) | Score every visit (live and test keys, lab or not) and every Pay request, and store the result. Takes effect within 30 s, no restart. |
 | **Include the score in the API** | Same page (superadmin) | Adds a `model` object to `/v1/assess` responses and `assessment.updated` webhooks. Only takes effect while scoring is on. Nothing else in the response changes. |
 | **Model version** | Same page | Which bundle to load. A bundle that fails its parity check is refused, both when saving and when loading. |
 
