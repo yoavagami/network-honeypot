@@ -111,7 +111,7 @@ export function MlVisitPanel({ m, rulesP, atPay }: { m: MlVisit | null | undefin
   );
 }
 
-/** Administration → ML model settings: the model's status and the switches (superadmins change them). */
+/** Agent detection → ML model settings: the model's status and the switches (superadmins change them). */
 export function MlSettingsCard() {
   const { role } = useAuth();
   const [status, setStatus] = useMlStatus();
