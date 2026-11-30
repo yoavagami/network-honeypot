@@ -3,7 +3,7 @@ import { AgentBadge, ControlChip, ProbabilityBar, TYPE_LABEL } from "./AgentBadg
 import { BarList } from "./BarList.js";
 import { StatCard } from "./StatCard.js";
 import type { Mode, OrderRow, Overview, VisitRow, IntegrationStatus } from "../merchantApi.js";
-import { ModelCells } from "./MlControls.js";
+import { ModelCells, OrderModelCells } from "./MlControls.js";
 
 /**
  * Views shared by the admin's Merchant traffic page (all merchants, filterable) and the merchant
@@ -175,13 +175,13 @@ export function TestRunPill({ label, base }: { label: string; base: string }) {
   );
 }
 
-export function OrdersTable({ orders, base, showMerchant, mode }: { orders: OrderRow[]; base: string; showMerchant?: boolean; mode: Mode }) {
+export function OrdersTable({ orders, base, showMerchant, showModel, mode }: { orders: OrderRow[]; base: string; showMerchant?: boolean; showModel?: boolean; mode: Mode }) {
   const rowLink = useRowLink();
   if (!orders.length) return <p className="muted">No assessed orders yet.</p>;
   return (
     <table>
       <thead>
-        <tr>{showMerchant && <th>Merchant</th>}<th>When</th><th>Order</th><th>Amount</th><th>Driven by</th><th>Agent</th><th>Score</th><th>Decision</th><th>Final</th><th>Outcome</th></tr>
+        <tr>{showMerchant && <th>Merchant</th>}<th>When</th><th>Order</th><th>Amount</th><th>Driven by</th><th>Agent</th><th>Score</th>{showModel && <><th title="Shadow ML model: P(automated) as of Pay">ML score at Pay</th><th title="Shadow ML model: which agent and browser, when it thinks it's automated">ML agent</th></>}<th>Decision</th><th>Final</th><th>Outcome</th></tr>
       </thead>
       <tbody>
         {orders.map((o) => (
@@ -193,6 +193,7 @@ export function OrdersTable({ orders, base, showMerchant, mode }: { orders: Orde
             <td><ControlChip mode={o.driver} /></td>
             <td><AgentName agent={o.agent?.id ?? null} verified={o.agent?.verified} /></td>
             <td><Score p={o.score} /></td>
+            {showModel && <OrderModelCells o={o} />}
             <td><DecisionBadge decision={o.decision} /></td>
             <td>{o.final ? "yes" : <span className="muted">not yet</span>}</td>
             <td>{o.outcome ?? <span className="muted">—</span>}</td>

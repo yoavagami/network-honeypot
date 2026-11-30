@@ -16,6 +16,7 @@ import { parseIgnoreList, raiseAlert } from "../src/siteAlerts.js";
 import { backfillFeatures } from "../src/scoring/backfillFeatures.js";
 import { configureMl, MlRuntime } from "../src/ml/runtime.js";
 import { runMlTick } from "../src/ml/worker.js";
+import { backfillPayFeatures } from "../src/ml/backfillPay.js";
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -731,6 +732,23 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
       expect(apiOnly.settings).toMatchObject({ scoring: false, api: false });
       const c = (await server(A, "POST", "/v1/assess", { order: { id: "ord_ml_api_only", amount: 100, currency: "EUR" }, request: { ip: "203.0.113.7", user_agent: CHROME, headers: {} } })).json();
       expect(c.model).toBeUndefined();
+      // Backtest: earlier orders (assessed before ML) get their features as of Pay, then a model score.
+      await internal("POST", "/internal/ml", { scoring: true, api: false, version });
+      const [before] = await db.admin`SELECT count(*)::int AS n FROM assessments WHERE features_at_pay IS NULL AND session_id IS NOT NULL`;
+      expect(before!.n).toBeGreaterThan(0);
+      const bf = await backfillPayFeatures(db.admin);
+      expect(bf.updated).toBeGreaterThan(bf.unmatched);                  // a few test orders have no Pay event to cut at (reported, skipped)
+      expect((await backfillPayFeatures(db.admin)).updated).toBe(0);      // idempotent
+      const [old] = await db.admin`SELECT assessment_id, response FROM assessments WHERE assessment_id = ${A.assessment}`;
+      await runMlTick(db.admin);
+      const orders = (await internal("GET", `/internal/orders?merchant_id=${A.id}&model=scored`)).json().orders;
+      expect(orders.some((o: any) => o.assessment_id === A.assessment && typeof o.model_score === "number")).toBe(true);
+      const od = (await internal("GET", `/internal/orders/${A.assessment}?merchant_id=${A.id}`)).json();
+      expect(od.model_at_pay.version).toBe(version);
+      expect(od.response).toEqual(old!.response);                          // the backtest never touches the decision
+      const myOrders = (await dash(A, "GET", "/m/api/orders")).json().orders;
+      expect(myOrders.some((o: any) => "model_score" in o)).toBe(false);
+      expect("model_at_pay" in (await dash(A, "GET", `/m/api/orders/${A.assessment}`)).json()).toBe(false);
       // A bundle that doesn't reproduce its parity cases is refused.
       const bad = path.join(dir, "m-20261130-0badbad0");
       cpSync(path.join(dir, version), bad, { recursive: true });

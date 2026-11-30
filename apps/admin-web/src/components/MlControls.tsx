@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { mlApi, type MlStatus, type MlVisit, type VisitRow } from "../merchantApi.js";
+import { mlApi, type MlStatus, type MlVisit, type OrderDetail, type OrderRow, type VisitRow } from "../merchantApi.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { ProbabilityBar } from "./AgentBadge.js";
 
@@ -8,15 +8,16 @@ import { ProbabilityBar } from "./AgentBadge.js";
  * the server has ML_ENABLED and the model is scoring, so with ML off the dashboard looks exactly as before.
  */
 
-let cached: Promise<MlStatus | null> | null = null;
-/** ML status, fetched once per page load (null when the server doesn't answer or ML isn't configured). */
+let last: MlStatus | null = null;
+/** ML status: the last known value at once, then re-read from the server on every page (switches change). */
 export function useMlStatus(): [MlStatus | null, (s: MlStatus) => void] {
-  const [s, setS] = useState<MlStatus | null>(null);
+  const [s, setS] = useState<MlStatus | null>(last);
   useEffect(() => {
-    cached ??= mlApi.status().catch(() => null);
-    void cached.then(setS);
+    let alive = true;
+    mlApi.status().then((n) => { last = n; if (alive) setS(n); }).catch(() => {});
+    return () => { alive = false; };
   }, []);
-  const update = (n: MlStatus) => { cached = Promise.resolve(n); setS(n); };
+  const update = (n: MlStatus) => { last = n; setS(n); };
   return [s, update];
 }
 
@@ -37,12 +38,27 @@ export function useShowMl(): [boolean, (v: boolean) => void, MlStatus | null] {
   return [on && mlScoring(status), set, status];
 }
 
+/** Shown whenever ML is enabled on the server; disabled (with the reason) while the model isn't scoring. */
 export function ShowMlToggle({ checked, onChange, status }: { checked: boolean; onChange: (v: boolean) => void; status: MlStatus | null }) {
-  if (!mlScoring(status)) return null;
+  if (!status?.enabled) return null;
+  const on = mlScoring(status);
   return (
-    <label className="small" title={`Shadow model ${status!.active_version}: shown for comparison, it decides nothing`}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> Show ML score
+    <label className="small" title={on ? `Shadow model ${status.active_version}: shown for comparison, it decides nothing` : "The ML model is off: turn it on in Agent detection → ML model settings"}>
+      <input type="checkbox" disabled={!on} checked={on && checked} onChange={(e) => onChange(e.target.checked)} /> Show ML data
     </label>
+  );
+}
+
+/** Order page: the model's verdict as of Pay, next to the rules' (the order's decision came from the rules). */
+export function MlOrderPanel({ m, rulesP }: { m: OrderDetail["model_at_pay"]; rulesP: number }) {
+  if (!m || m.p_automated == null) return <div className="panel"><h2>ML model at Pay (shadow)</h2><p className="muted">Not scored yet: orders are scored within about 10 seconds of their features at Pay being stored.</p></div>;
+  return (
+    <MlVisitPanel
+      title="ML model at Pay (shadow)"
+      m={{ version: m.version, score: m.p_automated, pNonBrowser: m.p_non_browser ?? null, agent: m.agent ?? null, location: m.location ?? null, reasons: m.reasons ?? [], scoredAt: null }}
+      rulesP={rulesP}
+      note="As of the Pay request: what the model could know when the order was assessed. The decision came from the rules."
+    />
   );
 }
 
@@ -55,6 +71,21 @@ export const MODEL_AGENT_OPTIONS: Array<[string, string]> = [
 
 /** The rules and the model on different sides of 0.5. */
 export const disagrees = (v: VisitRow) => v.model_score != null && (v.model_score >= 0.5) !== (v.probability >= 0.5);
+
+/** Orders table: the model's score as of Pay vs the order's (rules') score. */
+export function OrderModelCells({ o }: { o: OrderRow }) {
+  if (o.model_score == null) return <><td className="muted">not scored</td><td /></>;
+  const differs = (o.model_score >= 0.5) !== (o.score >= 0.5);
+  return (
+    <>
+      <td title={`Model ${o.model_version}, as of Pay`}>
+        <ProbabilityBar p={o.model_score} />
+        {differs && <span className="badge medium" style={{ marginLeft: ".3rem" }} title="The ML model and the rules disagree">⚠ differs</span>}
+      </td>
+      <td className="small">{o.model_score >= 0.5 ? <>{o.model_agent ?? "—"}{o.model_location ? <span className="muted"> · {o.model_location}</span> : null}</> : <span className="muted">—</span>}</td>
+    </>
+  );
+}
 
 export function ModelCells({ v }: { v: VisitRow }) {
   if (v.model_score == null) return <><td className="muted">not scored yet</td><td /></>;
@@ -73,13 +104,13 @@ export function ModelCells({ v }: { v: VisitRow }) {
 const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 
 /** Visit page: the model's verdict and its reasons, next to the rules'. */
-export function MlVisitPanel({ m, rulesP, atPay }: { m: MlVisit | null | undefined; rulesP: number; atPay?: Array<{ order_id: string; model_at_pay?: { p_automated?: number; version: string } | null }> }) {
-  if (!m) return <div className="panel"><h2>ML model (shadow)</h2><p className="muted">Not scored yet: the model scores visits within about 10 seconds.</p></div>;
+export function MlVisitPanel({ m, rulesP, atPay, title = "ML model (shadow)", note }: { m: MlVisit | null | undefined; rulesP: number; atPay?: Array<{ order_id: string; model_at_pay?: { p_automated?: number; version: string } | null }>; title?: string; note?: string }) {
+  if (!m) return <div className="panel"><h2>{title}</h2><p className="muted">Not scored yet: the model scores visits within about 10 seconds.</p></div>;
   const automated = (m.score ?? 0) >= 0.5;
   return (
     <div className="panel">
-      <h2>ML model (shadow)</h2>
-      <p className="muted small" style={{ marginTop: 0 }}>Model {m.version}{m.scoredAt ? ` · scored ${new Date(m.scoredAt).toLocaleString()}` : ""}. For comparison only: decisions use the rules.</p>
+      <h2>{title}</h2>
+      <p className="muted small" style={{ marginTop: 0 }}>Model {m.version}{m.scoredAt ? ` · scored ${new Date(m.scoredAt).toLocaleString()}` : ""}. {note ?? "For comparison only: decisions use the rules."}</p>
       <div className="verdict-hero">
         <div><div className="muted small">P(automated), model</div><ProbabilityBar p={m.score ?? 0} /></div>
         <div><div className="muted small">P(AI agent), rules</div><ProbabilityBar p={rulesP} /></div>
