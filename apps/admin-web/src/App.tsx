@@ -129,7 +129,7 @@ function AdminApp() {
           <Route path="merchants" element={<MerchantsPage />} />
           <Route path="merchant-traffic" element={<MerchantTrafficPage />} />
           <Route path="training-data" element={<TrainingDataPage />} />
-          <Route path="settings/ml" element={<RequireSuperadmin><MlSettingsPage /></RequireSuperadmin>} />
+          <Route path="settings/ml" element={<MlSettingsPage />} />
           <Route path="test-runs" element={<TestRunsPage />} />
           <Route path="test-runs/:label" element={<TestRunPage />} />
           <Route path="merchant-traffic/visits/:id" element={<MerchantTrafficVisitPage />} />

@@ -153,7 +153,7 @@ export function MlSettingsCard() {
             </div>
           )}
           {!status.versions.length && <p className="small muted">No models on the server yet (<code>{status.models_dir}</code>). Publish one with <code>uhoney-ml publish</code>.</p>}
-          {role !== "superadmin" && <p className="small muted">Only a superadmin can change these.</p>}
+          {role !== "superadmin" && <div className="banner" style={{ marginTop: ".75rem" }}>Read only: only a superadmin can change these switches.</div>}
         </>
       )}
     </div>
