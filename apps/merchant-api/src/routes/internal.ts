@@ -9,6 +9,8 @@ import { overview, listVisits, listOrders, getOrder, type Scope } from "../queri
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
 import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
+import { ml } from "../ml/runtime.js";
+import { VERSION_RE } from "../ml/bundle.js";
 import { closeLabRun, createLabRun, getLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
 
 /**
@@ -213,7 +215,13 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
     const s = scopeOf(request);
     if (!s) return notFound(reply);
     const q = request.query as Record<string, string>;
-    return reply.send({ visits: await tx((t) => listVisits(t, s, { driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined, labOnly: q.lab === "1", labLabel: q.run && /^[A-Za-z0-9._-]{1,64}$/.test(q.run) ? q.run : undefined, before: q.before, limit: Number(q.limit) || 50 })) });
+    const mlOn = ml().enabled;
+    const modelFilter = ["disagree", "automated", "human", "scored"].includes(q.model ?? "") ? (q.model as "disagree") : undefined;
+    return reply.send({ visits: await tx((t) => listVisits(t, s, {
+      includeModel: mlOn, model: mlOn ? modelFilter : undefined,
+      modelAgent: mlOn && /^[a-z_]{1,40}$/.test(q.model_agent ?? "") ? q.model_agent : undefined,
+      modelVersion: mlOn && VERSION_RE.test(q.model_version ?? "") ? q.model_version : undefined,
+      driver: q.driver || undefined, agentsOnly: q.agents === "1", bucket: q.bucket || undefined, labOnly: q.lab === "1", labLabel: q.run && /^[A-Za-z0-9._-]{1,64}$/.test(q.run) ? q.run : undefined, before: q.before, limit: Number(q.limit) || 50 })) });
   });
   app.get<{ Params: { id: string } }>("/internal/visits/:id", async (request, reply) => {
     const s = scopeOf(request);
@@ -247,6 +255,29 @@ export function registerInternal(app: FastifyInstance, deps: Deps) {
       return r;
     });
     return out ? reply.status(201).send({ ok: true }) : notFound(reply);
+  });
+
+  // ML in shadow (docs/ML.md): status and the admin switches. With ML_ENABLED off this only reports "off".
+  app.get("/internal/ml", async (_request, reply) => {
+    const rt = ml();
+    return reply.send({ ...rt.status(), versions: rt.versions() });
+  });
+  const mlInput = z.object({ scoring: z.boolean(), api: z.boolean(), version: z.string().regex(VERSION_RE).nullable() });
+  app.post("/internal/ml", async (request, reply) => {
+    const rt = ml();
+    if (!rt.enabled) return reply.status(409).send({ error: { code: "ml_disabled", message: "ML is off on this server (ML_ENABLED). Nothing can be switched on from the dashboard." } });
+    const body = mlInput.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: { code: "invalid_request", message: "Send scoring, api and version." } });
+    const { scoring, version } = body.data;
+    const api = body.data.api && scoring;  // the API switch only means something while scoring is on
+    if (scoring && !version) return reply.status(400).send({ error: { code: "invalid_request", message: "Choose a model version to score with." } });
+    if (version) {
+      const err = rt.tryLoad(version);
+      if (err) return reply.status(400).send({ error: { code: "model_not_loadable", message: `Model ${version} can't be used: ${err}` } });
+    }
+    await deps.admin`UPDATE ml_settings SET scoring = ${scoring}, api = ${api}, version = ${version}, updated_at = now(), updated_by = ${`admin:${adminName(request)}`} WHERE id`;
+    await rt.refresh(deps.admin);
+    return reply.send({ ...rt.status(), versions: rt.versions() });
   });
 
   // Merchant test runs (labRuns.ts): every merchant's, or one merchant's; a uHoney admin can create

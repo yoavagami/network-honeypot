@@ -4,6 +4,8 @@ import { buildApp } from "./app.js";
 import { NetworkLookup, ensureRangesLoaded } from "./sensing.js";
 import { startWorkers } from "./scoring/worker.js";
 import { dispatchDue } from "./webhooks/dispatcher.js";
+import { configureMl, MlRuntime } from "./ml/runtime.js";
+import { startMl } from "./ml/worker.js";
 
 async function main() {
   const config = loadConfig();
@@ -14,6 +16,8 @@ async function main() {
     network: NetworkLookup.fromEnv(),
   };
   ensureRangesLoaded();
+  // ML in shadow: inert unless ML_ENABLED=true (docs/ML.md).
+  if (config.ml.enabled) configureMl(new MlRuntime(true, config.ml.modelsDir, (o) => console.log(JSON.stringify({ service: "merchant-api", ...o }))));
   const app = await buildApp(deps, { logger: { level: process.env.LOG_LEVEL ?? "info", base: { service: "merchant-api" }, redact: ["req.headers.authorization", "req.headers.cookie"] } });
   if (config.workersEnabled) {
     startWorkers(deps.admin, {
@@ -23,6 +27,7 @@ async function main() {
       log: (o) => app.log.warn(o),
     });
   }
+  if (config.ml.enabled) startMl(deps.admin, (o) => app.log.warn(o));
   await app.listen({ port: config.port, host: config.host });
   app.log.info({ msg: "merchant-api listening", port: config.port });
 }

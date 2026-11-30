@@ -30,7 +30,23 @@ export interface VisitRow {
   agent: string | null; proven: boolean; driver: string; handover: { page: string | null; at: string | null } | null; page_count: number;
   reached_checkout: boolean; reached_pay: boolean; network: { asn: string | null; organization: string | null; country: string | null } | null;
   user_agent: string | null; paths: string[] | null; assessments: number; livemode?: boolean;
+  /** Shadow ML model (only when ML is on for this server). */
+  model_version?: string | null; model_score?: number | null; model_agent?: string | null; model_location?: string | null; model_p_non_browser?: number | null;
 }
+
+/** Shadow ML model (docs/ML.md). */
+export interface MlReason { feature: string; value: number | null; contribution: number }
+export interface MlVisit { version: string; score: number | null; pNonBrowser: number | null; agent: string | null; location: string | null; reasons: MlReason[]; scoredAt: string | null }
+export interface MlStatus {
+  enabled: boolean;
+  settings: { scoring: boolean; api: boolean; version: string | null; updated_at: string | null; updated_by: string | null };
+  active_version: string | null; load_error: string | null; feature_version: string; models_dir: string;
+  versions: Array<{ version: string; status: string; feature_version: string; created_at: string | null; heads: string[] }>;
+}
+export const mlApi = {
+  status: () => request<MlStatus>("/api/ml"),
+  save: (b: { scoring: boolean; api: boolean; version: string | null }) => request<MlStatus>("/api/ml", { method: "POST", body: JSON.stringify(b) }),
+};
 export interface OrderRow {
   assessment_id: string; merchant_id: string; company: string; order_id: string; amount: number; currency: string; visit_id: string | null; final: boolean;
   token_status: string; created_at: string; driver: string; decision: string | null; score: number; agent: { id: string; operator: string | null; verified: boolean } | null; outcome: string | null;
@@ -101,7 +117,7 @@ export const adminMerchants = {
   setStatus: (id: string, status: "approved" | "suspended") => request<{ ok: true }>(`/api/merchants/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
   invite: (id: string, email?: string, role = "owner") => request<{ invite_url: string; invite_email: string }>(`/api/merchants/${id}/invite`, { method: "POST", body: JSON.stringify({ email: email || undefined, role }) }),
   overview: (p: { merchant_id?: string; mode: Mode; days?: number; lab?: string; run?: string }) => request<Overview>(`/api/merchant-data/overview${qs(p)}`),
-  visits: (p: { merchant_id?: string; mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; before?: string; limit?: number }) => request<{ visits: VisitRow[] }>(`/api/merchant-data/visits${qs(p)}`),
+  visits: (p: { merchant_id?: string; mode: Mode; driver?: string; agents?: string; bucket?: string; lab?: string; run?: string; model?: string; model_agent?: string; before?: string; limit?: number }) => request<{ visits: VisitRow[] }>(`/api/merchant-data/visits${qs(p)}`),
   visit: (id: string, mode: Mode) => request<AgentVisitDetail>(`/api/merchant-data/visits/${id}${qs({ mode })}`),
   orders: (p: { merchant_id?: string; mode: Mode; decision?: string; lab?: string; run?: string }) => request<{ orders: OrderRow[] }>(`/api/merchant-data/orders${qs(p)}`),
   order: (id: string, mode: Mode) => request<OrderDetail>(`/api/merchant-data/orders/${id}${qs({ mode })}`),

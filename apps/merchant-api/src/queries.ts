@@ -64,7 +64,9 @@ export async function overview(tx: MerchantTx, s: Scope, days: number, lab: LabF
   return { days, totals: { ...totals!, agent_share: totals!.visits ? totals!.agent_visits / totals!.visits : 0 }, drivers, agents, funnel, daily, orders };
 }
 
-export interface VisitFilters { driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; labPrefix?: string; labLabel?: string; /** Merchant view: only runs the merchant created itself. */ ownRunsOnly?: boolean; before?: string; limit?: number; activeSinceMs?: number }
+/** ML filters (admin views only, docs/ML.md): disagree = the model and the rules land on different sides of 0.5. */
+export type ModelFilter = "disagree" | "automated" | "human" | "scored";
+export interface VisitFilters { includeModel?: boolean; model?: ModelFilter; modelAgent?: string; modelVersion?: string; driver?: string; agentsOnly?: boolean; bucket?: string; labOnly?: boolean; labPrefix?: string; labLabel?: string; /** Merchant view: only runs the merchant created itself. */ ownRunsOnly?: boolean; before?: string; limit?: number; activeSinceMs?: number }
 
 export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -76,6 +78,7 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
            (SELECT count(*)::int FROM jsonb_array_elements(coalesce(v.summary->'checks', '[]'::jsonb)) c WHERE c->>'status' IN ('match', 'mismatch')) AS checks_compared,
            v.summary->'network' AS network, v.summary->>'userAgent' AS user_agent, v.summary->'paths' AS paths,
            (SELECT count(*)::int FROM assessments a WHERE a.visit_id = v.visit_id) AS assessments
+           ${f.includeModel ? tx`, v.model_version, v.model_score, v.model_agent, v.model_location, v.model_p_non_browser` : tx``}
     FROM merchant_visits v JOIN merchants m USING (merchant_id)
     WHERE v.livemode = ${s.livemode} ${merchantFilter(tx, s, "v.merchant_id")}
       ${f.driver ? tx`AND v.driver = ${f.driver}` : tx``}
@@ -85,6 +88,12 @@ export async function listVisits(tx: MerchantTx, s: Scope, f: VisitFilters) {
       ${f.labPrefix ? tx`AND v.lab_verified AND starts_with(v.lab_label, ${f.labPrefix})` : tx``}
       ${f.labLabel ? tx`AND v.lab_verified AND v.lab_label = ${f.labLabel}` : tx``}
       ${f.ownRunsOnly && (f.labPrefix || f.labLabel) ? tx`AND EXISTS (SELECT 1 FROM merchant_lab_runs r WHERE r.label = v.lab_label AND r.merchant_id = v.merchant_id AND r.created_by_kind = 'merchant')` : tx``}
+      ${f.includeModel && f.model === "scored" ? tx`AND v.model_score IS NOT NULL` : tx``}
+      ${f.includeModel && f.model === "automated" ? tx`AND v.model_score >= 0.5` : tx``}
+      ${f.includeModel && f.model === "human" ? tx`AND v.model_score < 0.5` : tx``}
+      ${f.includeModel && f.model === "disagree" ? tx`AND v.model_score IS NOT NULL AND (v.model_score >= 0.5) <> (v.probability >= 0.5)` : tx``}
+      ${f.includeModel && f.modelAgent ? tx`AND v.model_score >= 0.5 AND v.model_agent = ${f.modelAgent}` : tx``}
+      ${f.includeModel && f.modelVersion ? tx`AND v.model_version = ${f.modelVersion}` : tx``}
       ${f.before ? tx`AND v.last_at < ${new Date(f.before)}` : tx``}
       ${f.activeSinceMs ? tx`AND v.last_at >= ${new Date(Date.now() - f.activeSinceMs)}` : tx``}
     ORDER BY v.last_at DESC LIMIT ${limit}`;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TestRunDetail, VisitRow } from "../merchantApi.js";
 import { VisitsTable, fmtMoney, fmtTime } from "./MerchantViews.js";
 import { ResultCell, agentName, runName } from "./TestRunsPanel.js";
+import { ShowMlToggle, useShowMl } from "./MlControls.js";
 
 /**
  * One merchant test run: what was asked, what happened (the runner's report), and how uHoney scored
@@ -12,6 +13,11 @@ export function TestRunDetailView({ d, visitBase, full }: { d: TestRunDetail; vi
   const [copied, setCopied] = useState(false);
   const test = d.visits.filter((v) => !v.livemode);
   const live = d.visits.filter((v) => v.livemode);
+  const [showMlPref, setShowMl, mlStatus] = useShowMl();
+  const showMl = Boolean(full) && showMlPref;
+  // Did the shadow model get this run right? (agent run: any visit ≥ 0.5; manual run: every visit < 0.5)
+  const scored = d.visits.filter((v) => v.model_score != null);
+  const mlRight = !scored.length ? null : run.kind === "human" ? scored.every((v) => v.model_score! < 0.5) : scored.some((v) => v.model_score! >= 0.5);
   return (
     <>
       <div className="grid-2">
@@ -56,9 +62,14 @@ export function TestRunDetailView({ d, visitBase, full }: { d: TestRunDetail; vi
         <div className="stat-card"><div className="label" title="Of all events in this run's sessions, the share that carried the run label">Labelled</div><div className="value">{run.coverage != null ? `${Math.round(run.coverage * 100)}%` : "—"}</div></div>
       </div>
 
-      <h2>How uHoney scored it</h2>
-      <VisitsPanel title={live.length ? "Test-key visits" : undefined} visits={test} base={visitBase} mode="test" hideIfEmpty={live.length > 0} />
-      {live.length > 0 && <VisitsPanel title="Live-key visits" visits={live} base={visitBase} mode="live" />}
+      <div className="toolbar"><h2 style={{ marginRight: "auto" }}>How uHoney scored it</h2>{full && <ShowMlToggle checked={showMlPref} onChange={setShowMl} status={mlStatus} />}</div>
+      {showMl && mlRight !== null && (
+        <div className={`banner ${mlRight ? "" : "warn"}`} style={{ marginBottom: "1rem" }}>
+          ML model (shadow): {mlRight ? "right" : "wrong"} on this {run.kind === "human" ? "manual" : "agent"} run ({scored.length} of {d.visits.length} visits scored).
+        </div>
+      )}
+      <VisitsPanel title={live.length ? "Test-key visits" : undefined} visits={test} base={visitBase} mode="test" hideIfEmpty={live.length > 0} showModel={showMl} />
+      {live.length > 0 && <VisitsPanel title="Live-key visits" visits={live} base={visitBase} mode="live" showModel={showMl} />}
 
       {full && result && (result.prompt || result.transcript || result.run_log) && (
         <div className="panel">
@@ -73,12 +84,12 @@ export function TestRunDetailView({ d, visitBase, full }: { d: TestRunDetail; vi
   );
 }
 
-function VisitsPanel({ title, visits, base, mode, hideIfEmpty }: { title?: string; visits: VisitRow[]; base: string; mode: "test" | "live"; hideIfEmpty?: boolean }) {
+function VisitsPanel({ title, visits, base, mode, hideIfEmpty, showModel }: { title?: string; visits: VisitRow[]; base: string; mode: "test" | "live"; hideIfEmpty?: boolean; showModel?: boolean }) {
   if (hideIfEmpty && !visits.length) return null;
   return (
     <div className="panel">
       {title && <h3 style={{ marginTop: 0 }}>{title}</h3>}
-      {visits.length ? <VisitsTable visits={visits} base={base} mode={mode} /> : <p className="muted">No visits yet. Open the run link to start.</p>}
+      {visits.length ? <VisitsTable visits={visits} base={base} mode={mode} showModel={showModel} /> : <p className="muted">No visits yet. Open the run link to start.</p>}
     </div>
   );
 }

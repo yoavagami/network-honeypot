@@ -9,6 +9,7 @@ import { assessmentBody } from "../assessmentBody.js";
 import { enqueueEvent } from "../webhooks/enqueue.js";
 import { recordDecision } from "../decisions.js";
 import { applyLabOutcomes } from "../outcomes.js";
+import { ml } from "../ml/runtime.js";
 
 /**
  * Merchant scoring worker: every few seconds, rescores the sessions that received events (and
@@ -126,6 +127,8 @@ export async function rescoreSession(tx: MerchantTx, d: DirtySession, now: Date)
     const next: Assessment = entry
       ? assessmentBody({ assessmentId: a.assessment_id, merchantId: d.merchant_id, livemode: d.livemode, final, createdAt: new Date(prev.created_at), updatedAt: now, order: prev.order, intentRef: a.intent_ref }, entry.verdict, m?.policy)
       : { ...prev, final, updated_at: now.toISOString() };
+    // The shadow model's score at Pay rides along only while the ML API switch is on (docs/ML.md).
+    if (prev.model && ml().apiOn && !next.model) next.model = prev.model;
     const changed = next.driver !== prev.driver || next.decision !== prev.decision || (next.agent?.id ?? null) !== (prev.agent?.id ?? null);
     if (!changed && !final) {
       // Keep the stored copy fresh (score, reasons) without notifying.

@@ -14,6 +14,11 @@ import { verifySignature } from "../src/webhooks/sign.js";
 import { signLabToken } from "@honeypot/detection";
 import { parseIgnoreList, raiseAlert } from "../src/siteAlerts.js";
 import { backfillFeatures } from "../src/scoring/backfillFeatures.js";
+import { configureMl, MlRuntime } from "../src/ml/runtime.js";
+import { runMlTick } from "../src/ml/worker.js";
+import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 const spec = JSON.parse(readFileSync(fileURLToPath(new URL("../../../packages/merchant-contract/openapi.json", import.meta.url)), "utf8"));
 const ajv = new (Ajv2020 as any)({ strict: false, allErrors: true });
@@ -659,6 +664,85 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect(mine.fingerprint === null || !("globalsDiff" in mine.fingerprint)).toBe(true);
     // B is suspended by now (401); either way it never gets A's visit.
     expect([401, 404]).toContain((await dash(B, "GET", `/m/api/visits/${id}`)).statusCode);
+  });
+
+  it("ML off (the default) changes nothing: no model in the API, nothing stored, no switches", async () => {
+    const st = (await internal("GET", "/internal/ml")).json();
+    expect(st.enabled).toBe(false);
+    expect(st.versions).toEqual([]);
+    expect((await internal("POST", "/internal/ml", { scoring: true, api: true, version: null })).statusCode).toBe(409);
+    const a = (await server(A, "POST", "/v1/assess", { order: { id: "ord_ml_off", amount: 100, currency: "EUR" }, request: { ip: "203.0.113.7", user_agent: CHROME, headers: {} } })).json();
+    expect(a.model).toBeUndefined();
+    const [row] = await db.admin`SELECT features_at_pay, model_at_pay FROM assessments WHERE assessment_id = ${a.assessment_id}`;
+    expect(row).toEqual({ features_at_pay: null, model_at_pay: null });
+    const v = (await internal("GET", `/internal/visits?merchant_id=${A.id}`)).json().visits[0];
+    expect("model_score" in v).toBe(false);
+    expect(await runMlTick(db.admin)).toEqual({ visits: 0, assessments: 0 });
+  });
+
+  it("ML on: shadow scores visits and Pay, admins see it, merchants never do, the API only with its own switch", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "uh-models-"));
+    const fixture = fileURLToPath(new URL("./fixtures/ml-bundle", import.meta.url));
+    cpSync(fixture, dir, { recursive: true });
+    const version = "m-20261130-00148ea6";
+    configureMl(new MlRuntime(true, dir));
+    try {
+      const st = (await internal("GET", "/internal/ml")).json();
+      expect(st.enabled).toBe(true);
+      expect(st.versions.map((x: any) => x.version)).toEqual([version]);
+      // Scoring on, API off.
+      expect((await internal("POST", "/internal/ml", { scoring: true, api: false, version: "m-20990101-deadbeef" })).statusCode).toBe(400);
+      const on = (await internal("POST", "/internal/ml", { scoring: true, api: false, version })).json();
+      expect(on.active_version).toBe(version);
+      const a = (await server(A, "POST", "/v1/assess", { order: { id: "ord_ml_shadow", amount: 100, currency: "EUR" }, request: { ip: "203.0.113.7", user_agent: CHROME, headers: {} } })).json();
+      expect(a.model).toBeUndefined();
+      const [row] = await db.admin`SELECT features_at_pay, feature_version, model_at_pay FROM assessments WHERE assessment_id = ${a.assessment_id}`;
+      expect(row!.features_at_pay).toBeTruthy();
+      expect(row!.feature_version).toBe("f1");
+      expect(row!.model_at_pay.version).toBe(version);
+      expect(row!.model_at_pay.p_automated).toBeGreaterThanOrEqual(0);
+      // The visit backfill.
+      await backfillFeatures(db.admin);
+      const t = await runMlTick(db.admin);
+      expect(t.visits).toBeGreaterThan(0);
+      expect((await runMlTick(db.admin)).visits).toBe(0);    // nothing left to score
+      const scored = (await internal("GET", `/internal/visits?merchant_id=${A.id}&model=scored`)).json().visits;
+      expect(scored.length).toBeGreaterThan(0);
+      expect(scored.every((v: any) => v.model_version === version && typeof v.model_score === "number")).toBe(true);
+      const disagree = (await internal("GET", `/internal/visits?merchant_id=${A.id}&model=disagree`)).json().visits;
+      expect(disagree.every((v: any) => (v.model_score >= 0.5) !== (v.probability >= 0.5))).toBe(true);
+      const detail = (await internal("GET", `/internal/visits/${scored[0].visit_id}?merchant_id=${A.id}`)).json();
+      expect(detail.model.version).toBe(version);
+      expect(Array.isArray(detail.model.reasons)).toBe(true);
+      // Merchants: no model anywhere.
+      const mine = (await dash(A, "GET", "/m/api/visits")).json().visits;
+      expect(mine.some((v: any) => "model_score" in v || "model_version" in v)).toBe(false);
+      const mineDetail = (await dash(A, "GET", `/m/api/visits/${scored[0].visit_id}`)).json();
+      expect(mineDetail.model ?? null).toBeNull();
+      // The decision is the rules' alone: same request, same decision, with or without the model.
+      // API on: the response carries the model and stays contract-valid.
+      await internal("POST", "/internal/ml", { scoring: true, api: true, version });
+      const b = (await server(A, "POST", "/v1/assess", { order: { id: "ord_ml_api", amount: 100, currency: "EUR" }, request: { ip: "203.0.113.7", user_agent: CHROME, headers: {} } })).json();
+      expect(matches("Assessment", b)).toBe(true);
+      expect(b.model).toMatchObject({ version, status: "shadow" });
+      expect(b.decision).toBe(a.decision);
+      // The API switch alone does nothing.
+      const apiOnly = (await internal("POST", "/internal/ml", { scoring: false, api: true, version })).json();
+      expect(apiOnly.settings).toMatchObject({ scoring: false, api: false });
+      const c = (await server(A, "POST", "/v1/assess", { order: { id: "ord_ml_api_only", amount: 100, currency: "EUR" }, request: { ip: "203.0.113.7", user_agent: CHROME, headers: {} } })).json();
+      expect(c.model).toBeUndefined();
+      // A bundle that doesn't reproduce its parity cases is refused.
+      const bad = path.join(dir, "m-20261130-0badbad0");
+      cpSync(path.join(dir, version), bad, { recursive: true });
+      const meta = JSON.parse((await import("node:fs")).readFileSync(path.join(bad, "model.json"), "utf8"));
+      writeFileSync(path.join(bad, "model.json"), JSON.stringify({ ...meta, version: "m-20261130-0badbad0", features: [...meta.features].reverse() }));
+      const refused = await internal("POST", "/internal/ml", { scoring: true, api: false, version: "m-20261130-0badbad0" });
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error.code).toBe("model_not_loadable");
+    } finally {
+      await db.admin`UPDATE ml_settings SET scoring = false, api = false, version = NULL`;
+      configureMl(new MlRuntime(false, "/models"));
+    }
   });
 
   it("serves the tag", async () => {

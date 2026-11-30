@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { MlVisitPanel, MODEL_AGENT_OPTIONS, MODEL_FILTER_OPTIONS, ShowMlToggle, useShowMl } from "../components/MlControls.js";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { adminMerchants, type PageHits, type SiteAlert, type MerchantRow, type Mode, type Overview, type VisitRow, type OrderRow, type OrderDetail } from "../merchantApi.js";
 import { moreLabel, usePaged } from "../hooks/usePaged.js";
@@ -201,6 +202,9 @@ export function MerchantTrafficPage() {
   const bucket = params.get("bucket") ?? "";
   const labOnly = params.get("lab") === "1";
   const run = params.get("run") ?? "";
+  const [showMl, setShowMl, mlStatus] = useShowMl();
+  const model = showMl ? params.get("model") ?? "" : "";
+  const modelAgent = showMl ? params.get("model_agent") ?? "" : "";
   const [merchants, setMerchants] = useState<MerchantRow[]>([]);
   const [data, setData] = useState<{ overview: Overview; orders: OrderRow[] } | null>(null);
   const [tab, setTab] = useState<"visits" | "orders">("visits");
@@ -217,8 +221,8 @@ export function MerchantTrafficPage() {
   }, [merchantId, mode, labOnly, run]);
   // Visits page by page (there can be hundreds): newest first, "Load more" for older.
   const visits = usePaged<VisitRow>(
-    (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
-    (v) => v.last_at, VISITS_PAGE, [merchantId, mode, bucket, labOnly, run],
+    (before) => adminMerchants.visits({ merchant_id: merchantId || undefined, mode, bucket: bucket || undefined, lab: labOnly ? "1" : undefined, run: run || undefined, model: model || undefined, model_agent: modelAgent || undefined, before, limit: VISITS_PAGE }).then((r) => r.visits),
+    (v) => v.last_at, VISITS_PAGE, [merchantId, mode, bucket, labOnly, run, model, modelAgent],
   );
 
   return (
@@ -231,11 +235,15 @@ export function MerchantTrafficPage() {
         </select>
         <select value={bucket} onChange={(e) => set("bucket", e.target.value)} aria-label="Recommendation">{BUCKET_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         <label className="small"><input type="checkbox" checked={labOnly} onChange={(e) => set("lab", e.target.checked ? "1" : "")} /> Test runs only</label>
+        <ShowMlToggle checked={showMl} onChange={setShowMl} status={mlStatus} />
+        {showMl && <select value={model} onChange={(e) => set("model", e.target.value)} aria-label="ML score filter">{MODEL_FILTER_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
+        {showMl && <select value={modelAgent} onChange={(e) => set("model_agent", e.target.value)} aria-label="ML agent filter">{MODEL_AGENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
         <ModeToggle mode={mode} onChange={(m) => set("mode", m)} />
       </div>
       {error && <div className="banner warn">{error}</div>}
       <p className="small muted" style={{ marginTop: 0 }}>Creating runs and their results: <Link to={`/test-runs${merchantId ? `?site=${merchantId}` : ""}`}>Test runs →</Link></p>
       {run && <p className="small">Showing visits of test run <Link className="mono" to={`/test-runs/${encodeURIComponent(run)}`}>{run}</Link> <button type="button" className="small" onClick={() => set("run", "")}>Show all</button></p>}
+      {showMl && (model || modelAgent) && <div className="banner" style={{ marginBottom: "1rem" }}>The ML filters apply to the visits list only (totals, funnel and orders are unfiltered).</div>}
       {(labOnly || run) && <div className="banner" style={{ marginBottom: "1rem" }}>Everything below — totals, funnel, visits and orders — is limited to {run ? <>test run <span className="mono">{run}</span></> : "test-run traffic"}.</div>}
       {!data ? <p className="muted">Loading…</p> : <>
         <OverviewPanels data={data.overview} />
@@ -247,7 +255,7 @@ export function MerchantTrafficPage() {
           {tab === "visits"
             ? (visits.rows
               ? <>
-                  <VisitsTable visits={visits.rows} base="/merchant-traffic" showMerchant={!merchantId} showLab mode={mode} />
+                  <VisitsTable visits={visits.rows} base="/merchant-traffic" showMerchant={!merchantId} showLab showModel={showMl} mode={mode} />
                   {visits.hasMore && <div className="load-more"><button type="button" onClick={visits.loadMore} disabled={visits.loading}>{moreLabel(visits.rows.length, visits.loading)}</button></div>}
                 </>
               : visits.error ? <div className="banner warn">{visits.error}</div> : <p className="muted">Loading…</p>)
@@ -265,12 +273,14 @@ export function MerchantTrafficVisitPage() {
   const mode = (params.get("mode") as Mode) ?? "test";
   const [d, setD] = useState<AgentVisitDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showMl, setShowMl, mlStatus] = useShowMl();
   useEffect(() => { adminMerchants.visit(id!, mode).then(setD).catch((e) => setError(errText(e))); }, [id, mode]);
   return (
     <div>
-      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Visit {d?.merchant ? `· ${d.merchant.company}` : ""}</h1><ShowMlToggle checked={showMl} onChange={setShowMl} status={mlStatus} /><Link to={`/merchant-traffic?mode=${mode}`}>← Traffic &amp; orders</Link></div>
       {error && <div className="banner warn">{error}</div>}
       {d && <MerchantVisitHeader v={d} showLab />}
+      {d && showMl && <MlVisitPanel m={d.model} rulesP={d.score.probability} atPay={d.merchant?.assessments} />}
       {d ? <VisitDetailBody v={d} variant="merchant-admin" orderLink={(a) => `/merchant-traffic/orders/${a}?mode=${mode}`} /> : !error && <p className="muted">Loading…</p>}
     </div>
   );

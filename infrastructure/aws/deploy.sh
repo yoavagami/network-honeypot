@@ -197,6 +197,10 @@ $SSH "mkdir -p \$HOME/backups"
 $SSH "chmod +x $REMOTE_DIR/infrastructure/dataset/export-cron.sh"
 $SSH "(crontab -l 2>/dev/null | grep -v 'export-cron.sh'; echo \"30 3 * * * \\\$HOME/$REMOTE_DIR/infrastructure/dataset/export-cron.sh \\\$HOME/$REMOTE_DIR >> \\\$HOME/datasets/export.log 2>&1\") | crontab -"
 $SSH "mkdir -p \$HOME/datasets"
+# ML model bundles (docs/ML.md): ~/uhoney-models is mounted read-only into merchant-api;
+# every 10 minutes, new versions published to S3 models/ are copied here. Loading one is an admin switch.
+$SSH "mkdir -p \$HOME/uhoney-models && chmod +x $REMOTE_DIR/infrastructure/ml/sync-models.sh"
+$SSH "(crontab -l 2>/dev/null | grep -v 'sync-models.sh'; echo \"*/10 * * * * \\\$HOME/$REMOTE_DIR/infrastructure/ml/sync-models.sh \\\$HOME/$REMOTE_DIR >> \\\$HOME/uhoney-models/sync.log 2>&1\") | crontab -"
 
 # If setup-tls.sh has ever been run, .env carries TLS_DOMAIN and the rsync --delete above just
 # wiped infrastructure/nginx/honeypot-tls.rendered.conf (generated at TLS-setup time, never

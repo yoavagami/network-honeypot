@@ -9,7 +9,7 @@ import { audit } from "../audit.js";
  * can filter by one; merchants themselves only ever see their own data, in their own dashboard.
  */
 const MERCHANT_RE = /^mer_[0-9A-HJKMNP-TV-Z]{8}$/;
-const ALLOWED_QUERY = new Set(["status", "merchant_id", "mode", "driver", "agents", "before", "limit", "days", "decision", "path", "bucket", "lab", "labels", "since", "run"]);
+const ALLOWED_QUERY = new Set(["status", "merchant_id", "mode", "driver", "agents", "before", "limit", "days", "decision", "path", "bucket", "lab", "labels", "since", "run", "model", "model_agent", "model_version"]);
 
 async function forward(request: FastifyRequest, reply: FastifyReply, method: "GET" | "POST", path: string, body?: unknown) {
   if (!config.merchantInternalUrl || !config.merchantInternalToken) {
@@ -104,6 +104,15 @@ export function registerMerchantRoutes(app: FastifyInstance) {
     if (!/^m\.mer_[0-9A-HJKMNP-TV-Z]{8}\.[a-z0-9-]{1,40}$/.test(label)) return reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
     await audit(request.adminSession!.adminUserId, "close_merchant_lab_run", label.split(".")[1]!, null, { label });
     return forward(request, reply, "POST", `merchant-lab-runs/${label}/close`, {});
+  });
+
+  // ML model in shadow (docs/ML.md): any admin sees the status; only a superadmin switches it.
+  app.get("/api/ml", async (request, reply) => forward(request, reply, "GET", "ml"));
+  app.post("/api/ml", async (request, reply) => {
+    if (request.adminSession!.role !== "superadmin") return reply.status(403).send({ error: { code: "forbidden", message: "Only a superadmin can switch the ML model." } });
+    const b = (request.body ?? {}) as { scoring?: unknown; api?: unknown; version?: unknown };
+    await audit(request.adminSession!.adminUserId, "ml_settings", null, null, { scoring: b.scoring === true, api: b.api === true, version: typeof b.version === "string" ? b.version.slice(0, 40) : null });
+    return forward(request, reply, "POST", "ml", request.body ?? {});
   });
 
   // An admin sets what really happened to a merchant's order.

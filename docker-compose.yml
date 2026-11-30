@@ -166,6 +166,13 @@ services:
       PORT: 8095
       HOST: 0.0.0.0
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # ML model in shadow (docs/ML.md). Off unless ML_ENABLED=true; then the admin
+      # dashboard (Administration → ML model settings) switches scoring, the API field and the model version.
+      ML_ENABLED: ${ML_ENABLED:-false}
+      ML_MODELS_DIR: /models
+    # Model bundles: ~/uhoney-models on the server (uhoney-ml publish, infrastructure/ml/sync-models.sh). Read-only.
+    volumes:
+      - ../uhoney-models:/models:ro
     depends_on:
       postgres:
         condition: service_healthy

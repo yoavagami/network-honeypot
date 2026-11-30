@@ -1,0 +1,122 @@
+{
+  "schema": "uhoney-model/1",
+  "version": "m-20261130-00148ea6",
+  "status": "shadow",
+  "feature_version": "f1",
+  "features": [
+    "click_centred_share",
+    "beh_mouseMoves",
+    "fp_tz_utc"
+  ],
+  "heads": {
+    "L1": {
+      "file": "L1.json",
+      "question": "human or automated",
+      "classes": [
+        0,
+        1
+      ],
+      "positive": "automated",
+      "calibration": {
+        "method": "platt",
+        "a": 24.809231750676073,
+        "b": 2.465269150234694
+      },
+      "thresholds": [
+        {
+          "fpr_target": 0.01,
+          "threshold": 0.005080198858299353,
+          "agent_recall": 1.0,
+          "status": "indicative only: 21 humans, 100 needed to measure 1.0%",
+          "humans": 21
+        },
+        {
+          "fpr_target": 0.001,
+          "threshold": 0.005080198858299353,
+          "agent_recall": 1.0,
+          "status": "indicative only: 21 humans, 1000 needed to measure 0.1%",
+          "humans": 21
+        }
+      ]
+    },
+    "L2": {
+      "file": "L2.json",
+      "question": "browser agent or other automation",
+      "classes": [
+        "browser_agent",
+        "non_browser"
+      ],
+      "positive": "non_browser",
+      "calibration": {
+        "method": "none"
+      }
+    },
+    "L3": {
+      "file": "L3.json",
+      "question": "which browser agent",
+      "classes": [
+        "claude_in_chrome",
+        "comet"
+      ],
+      "unknown_threshold": 0.5
+    },
+    "L3b": {
+      "file": "L3b.json",
+      "question": "local or cloud browser",
+      "classes": [
+        "cloud",
+        "local"
+      ],
+      "positive": "local",
+      "calibration": {
+        "method": "none"
+      }
+    }
+  },
+  "created_at": "2026-11-30T20:51:52+00:00",
+  "trained_on": {
+    "snapshot": "2026-01-01",
+    "code_version": "test",
+    "run": "20261130T205152Z-2026-01-01",
+    "labels": {
+      "labelled_visits": 42,
+      "usable_visits": 42,
+      "excluded": {},
+      "by_tier": [
+        {
+          "label_tier": "gold",
+          "y_kind": "ai_agent",
+          "visits": 20
+        },
+        {
+          "label_tier": "gold",
+          "y_kind": "human",
+          "visits": 20
+        },
+        {
+          "label_tier": "recovered",
+          "y_kind": "ai_agent",
+          "visits": 1
+        },
+        {
+          "label_tier": "recovered",
+          "y_kind": "human",
+          "visits": 1
+        }
+      ],
+      "runs": 22,
+      "groups": 22
+    },
+    "gates": {
+      "passed": false,
+      "failed": [
+        "L1 human runs: 11/150",
+        "L1 human visits: 21/300",
+        "L1 agent runs: 11/150",
+        "human FPR 1.0% not measurable (indicative only: 21 humans, 100 needed to measure 1.0%)",
+        "human FPR 0.1% not measurable (indicative only: 21 humans, 1000 needed to measure 0.1%)",
+        "L1 doesn't beat the live scorer"
+      ]
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { ml } from "./ml/runtime.js";
 import { z } from "zod";
 import { LAB_LINK_MAX_TTL_S, merchantLabLabel, signLabToken } from "@honeypot/detection";
 import type { MerchantTx } from "@honeypot/merchant-db";
@@ -198,7 +199,7 @@ export async function getLabRun(tx: MerchantTx, merchantId: string | null, label
   const cols = audience === "admin" ? ADMIN_RESULT_COLS : MERCHANT_RESULT_COLS;
   const [result] = await tx`SELECT ${tx(cols as unknown as string[])} FROM merchant_lab_run_results WHERE label = ${label}`;
   const visits = (await Promise.all([false, true].map((livemode) =>
-    listVisits(tx, { merchantId: run.merchant_id, livemode }, { labLabel: label, limit: 200 }))))
+    listVisits(tx, { merchantId: run.merchant_id, livemode }, { labLabel: label, limit: 200, includeModel: audience === "admin" && ml().enabled }))))
     .flat().sort((a: any, b: any) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
   return { run, result: result ?? null, visits };
 }

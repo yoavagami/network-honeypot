@@ -1,0 +1,618 @@
+{
+ "version": "m-20261130-00148ea6",
+ "tolerance": 1e-09,
+ "cases": [
+  {
+   "features": {
+    "click_centred_share": 0.08093601412916109,
+    "beh_mouseMoves": 126.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.08093601412916109,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 126.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2738266731833165,
+    "beh_mouseMoves": 60.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 0.0010044480226882736,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2738266731833165,
+      "contribution": -0.526301
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 60.0,
+      "contribution": 0.148728
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.16308749743962686,
+    "beh_mouseMoves": 189.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.16308749743962686,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 189.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2572212829762708,
+    "beh_mouseMoves": 283.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.1174855732938247e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2572212829762708,
+      "contribution": -0.526301
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 283.0,
+      "contribution": -0.470932
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.052696686180767706,
+    "beh_mouseMoves": 72.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.052696686180767706,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 72.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.12680616635929753,
+    "beh_mouseMoves": 265.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8457987955073923e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.12680616635929753,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 265.0,
+      "contribution": -0.470934
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2011873244080891,
+    "beh_mouseMoves": 181.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2011873244080891,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 181.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2991629807367633,
+    "beh_mouseMoves": 211.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.126108634700298e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2991629807367633,
+      "contribution": -0.526301
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 211.0,
+      "contribution": -0.470769
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.1951377828803449,
+    "beh_mouseMoves": 260.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8457987955073923e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.1951377828803449,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 260.0,
+      "contribution": -0.470934
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2164465020582245,
+    "beh_mouseMoves": 222.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8574460994654e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2164465020582245,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 222.0,
+      "contribution": -0.470769
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.1457506076495367,
+    "beh_mouseMoves": 229.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.828576284977136e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.1457506076495367,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 229.0,
+      "contribution": -0.471179
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.17145894921892826,
+    "beh_mouseMoves": 272.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8457987955073923e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.17145894921892826,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 272.0,
+      "contribution": -0.470934
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.10137336765213997,
+    "beh_mouseMoves": 240.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.828576284977136e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.10137336765213997,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 240.0,
+      "contribution": -0.471179
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.1869561434058127,
+    "beh_mouseMoves": 147.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.1869561434058127,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 147.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.236129492246605,
+    "beh_mouseMoves": 129.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165717e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.236129492246605,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 129.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.10083511816369811,
+    "beh_mouseMoves": 109.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.10083511816369811,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 109.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.23889728108618827,
+    "beh_mouseMoves": 226.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.828576284977136e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.23889728108618827,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 226.0,
+      "contribution": -0.471179
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.0595539133527766,
+    "beh_mouseMoves": 107.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.0595539133527766,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 107.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.08960883984567677,
+    "beh_mouseMoves": 275.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8457987955073923e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.08960883984567677,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 275.0,
+      "contribution": -0.470934
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.10953305047344856,
+    "beh_mouseMoves": 217.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8574460994654e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.10953305047344856,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 217.0,
+      "contribution": -0.470769
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {
+    "click_centred_share": 0.2,
+    "beh_mouseMoves": 100.0,
+    "fp_tz_utc": 0.0
+   },
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 2.8286814754165614e-10,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": 0.2,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": 100.0,
+      "contribution": -0.471177
+     }
+    ],
+    "p_non_browser": 0.2717873845970048,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5940158944038685,
+    "location": "local",
+    "location_p": 0.5940158944038686
+   }
+  },
+  {
+   "features": {},
+   "expected": {
+    "version": "m-20261130-00148ea6",
+    "p_automated": 0.8011612322975803,
+    "reasons": [
+     {
+      "feature": "click_centred_share",
+      "value": null,
+      "contribution": -0.514384
+     },
+     {
+      "feature": "beh_mouseMoves",
+      "value": null,
+      "contribution": 0.471198
+     }
+    ],
+    "p_non_browser": 0.4145392951205376,
+    "agent": "claude_in_chrome",
+    "agent_p": 0.5555508878434043,
+    "location": "local",
+    "location_p": 0.5555508878434045
+   }
+  }
+ ]
+}
