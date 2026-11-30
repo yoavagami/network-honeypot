@@ -2,7 +2,7 @@ import path from "node:path";
 import { FEATURE_VERSION } from "@honeypot/detection";
 import type { MerchantSql } from "@honeypot/merchant-db";
 import type { ModelOpinion } from "@honeypot/merchant-contract";
-import { listBundles, loadBundle, scoreFeatures, VERSION_RE, type Bundle, type ModelScore } from "./bundle.js";
+import { listBundles, loadBundle, scoreFeatures, trainingSummary, VERSION_RE, type Bundle, type ModelScore, type TrainingSummary } from "./bundle.js";
 
 /**
  * The ML model in shadow (docs/ML.md). Three levels of switch:
@@ -23,6 +23,8 @@ export interface MlStatus {
   load_error: string | null;
   feature_version: string;
   models_dir: string;
+  /** The loaded model's training data: size, validation, minimum needed, and whether it's enough. */
+  training: TrainingSummary | null;
 }
 
 const OFF: MlSettings = { scoring: false, api: false, version: null, updated_at: null, updated_by: null };
@@ -57,7 +59,7 @@ export class MlRuntime {
 
   status(): MlStatus {
     return { enabled: this.enabled, settings: this.settings, active_version: this.active?.meta.version ?? null, load_error: this.loadError,
-             feature_version: FEATURE_VERSION, models_dir: this.modelsDir };
+             feature_version: FEATURE_VERSION, models_dir: this.modelsDir, training: this.bundle ? trainingSummary(this.bundle.meta) : null };
   }
 
   versions() {

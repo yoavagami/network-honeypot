@@ -195,3 +195,44 @@ export function listBundles(modelsDir: string): Array<{ version: string; status:
   }
   return out.sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
 }
+
+export interface TrainingRequirement { what: string; have: number; need: number; ok: boolean }
+export interface TrainingSummary {
+  snapshot: string | null;
+  /** Labelled visits the model learned from and was validated on (out of fold), and their make-up. */
+  visits: number | null; runs: number | null; groups: number | null; human_visits: number; automated_visits: number;
+  validation: { method: string; folds: number | null; roc_auc: number | null; live_roc_auc: number | null };
+  /** Minimum data for the score to be trusted, and what's there now. */
+  requirements: TrainingRequirement[];
+  /** Other gates that failed (e.g. human false-positive rate not measurable yet). */
+  other_gaps: string[];
+  /** All gates passed: enough data for the score to be accurate. */
+  enough: boolean;
+}
+
+/** What the bundle says about the data behind it (uhoney-ml model.json trained_on), for the dashboard. */
+export function trainingSummary(meta: BundleMeta): TrainingSummary {
+  const t = (meta.trained_on ?? {}) as any;
+  const labels = t.labels ?? {};
+  const byTier: Array<{ y_kind: string; visits: number }> = labels.by_tier ?? [];
+  const human = byTier.filter((r) => r.y_kind === "human").reduce((n, r) => n + Number(r.visits || 0), 0);
+  const automated = byTier.filter((r) => r.y_kind !== "human").reduce((n, r) => n + Number(r.visits || 0), 0);
+  const failed: string[] = t.gates?.failed ?? [];
+  // Newer bundles carry structured requirements; older ones only "what: have/need" lines in gates.failed.
+  let requirements: TrainingRequirement[] = Array.isArray(t.sufficiency)
+    ? t.sufficiency.filter((r: any) => String(r.what).startsWith("L1")).map((r: any) => ({ what: String(r.what), have: Number(r.have), need: Number(r.need), ok: Boolean(r.ok) }))
+    : [];
+  if (!requirements.length) {
+    requirements = failed.map((f) => /^(.+): (\d+)\/(\d+)$/.exec(f)).filter(Boolean).map((m) => ({ what: m![1]!, have: Number(m![2]), need: Number(m![3]), ok: false }));
+  }
+  const v = t.validation ?? {};
+  return {
+    snapshot: t.snapshot ?? null,
+    visits: labels.usable_visits ?? v.visits ?? null, runs: labels.runs ?? v.runs ?? null, groups: labels.groups ?? v.groups ?? null,
+    human_visits: v.human_visits ?? human, automated_visits: v.automated_visits ?? automated,
+    validation: { method: v.method ?? "out-of-fold, grouped by run", folds: v.folds ?? null, roc_auc: v.roc_auc ?? null, live_roc_auc: v.live_roc_auc ?? null },
+    requirements,
+    other_gaps: failed.filter((f) => !/^(.+): (\d+)\/(\d+)$/.test(f)),
+    enough: Boolean(t.gates?.passed),
+  };
+}
