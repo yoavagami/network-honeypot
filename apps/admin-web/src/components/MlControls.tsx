@@ -24,11 +24,16 @@ export function useMlStatus(): [MlStatus | null, (s: MlStatus) => void] {
 export const mlScoring = (s: MlStatus | null) => Boolean(s?.enabled && s.settings.scoring && s.active_version);
 
 const KEY = "uh_show_ml";
+/** This browser's "show ML data" choice, whatever the model's state (the settings page edits it). */
+export function useShowMlPreference(): [boolean, (v: boolean) => void] {
+  const [on, setOn] = useState<boolean>(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
+  const set = (v: boolean) => { setOn(v); try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* not remembered */ } };
+  return [on, set];
+}
 /** The "Show ML score" tick-box, remembered per browser. Always false while the model isn't scoring. */
 export function useShowMl(): [boolean, (v: boolean) => void, MlStatus | null] {
   const [status] = useMlStatus();
-  const [on, setOn] = useState<boolean>(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
-  const set = (v: boolean) => { setOn(v); try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* not remembered */ } };
+  const [on, set] = useShowMlPreference();
   return [on && mlScoring(status), set, status];
 }
 
@@ -106,7 +111,7 @@ export function MlVisitPanel({ m, rulesP, atPay }: { m: MlVisit | null | undefin
   );
 }
 
-/** Training data page: the model's status and the admin switches (superadmins change them). */
+/** Administration → ML model settings: the model's status and the switches (superadmins change them). */
 export function MlSettingsCard() {
   const { role } = useAuth();
   const [status, setStatus] = useMlStatus();
@@ -124,7 +129,7 @@ export function MlSettingsCard() {
   const dirty = draft && (draft.scoring !== status.settings.scoring || draft.api !== status.settings.api || draft.version !== status.settings.version);
   return (
     <div className="panel">
-      <h2>ML model (shadow)</h2>
+      <h2>Model switches</h2>
       {!status.enabled ? (
         <p className="muted">ML is off on this server (<code>ML_ENABLED</code> isn't set). Nothing is scored or stored, and no ML controls are shown. Set <code>ML_ENABLED=true</code> in the server's <code>.env</code> and restart merchant-api to allow it.</p>
       ) : (
@@ -138,8 +143,8 @@ export function MlSettingsCard() {
           {error && <div className="banner warn">{error}</div>}
           {draft && (
             <div className="toolbar" style={{ flexWrap: "wrap", gap: "1rem" }}>
-              <label className="small"><input type="checkbox" disabled={!canEdit} checked={draft.scoring} onChange={(e) => setDraft({ ...draft, scoring: e.target.checked, api: e.target.checked && draft.api })} /> Score with the model</label>
-              <label className="small" title="Adds a `model` object to /v1/assess responses and webhooks"><input type="checkbox" disabled={!canEdit || !draft.scoring} checked={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.checked })} /> Include the score in the API</label>
+              <label className="small"><input type="checkbox" disabled={!canEdit} checked={draft.scoring} onChange={(e) => setDraft({ ...draft, scoring: e.target.checked, api: e.target.checked && draft.api })} /> ML model on (score every visit and Pay)</label>
+              <label className="small" title="Adds a `model` object to /v1/assess responses and webhooks"><input type="checkbox" disabled={!canEdit || !draft.scoring} checked={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.checked })} /> Include the ML score and data in the API</label>
               <select disabled={!canEdit} value={draft.version ?? ""} onChange={(e) => setDraft({ ...draft, version: e.target.value || null })} aria-label="Model version">
                 <option value="">No model</option>
                 {status.versions.map((v) => <option key={v.version} value={v.version} disabled={v.feature_version !== status.feature_version}>{v.version} · {v.status}{v.feature_version !== status.feature_version ? ` (features ${v.feature_version}, needs ${status.feature_version})` : ""}</option>)}

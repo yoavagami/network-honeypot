@@ -12,9 +12,9 @@ alone.
 | Level | Where | What it does |
 |---|---|---|
 | **Master** | `ML_ENABLED=true` in the server `.env` (default **off**), then restart merchant-api | Off: no model is loaded, nothing is scored or stored, and the dashboard shows no ML controls. **This is the emergency stop.** |
-| **Score with the model** | Dashboard → Training data → ML model (superadmin) | Score every visit (live and test keys, lab or not) and every Pay request, and store the result. Takes effect within 30 s, no restart. |
-| **Include the score in the API** | Same card (superadmin) | Adds a `model` object to `/v1/assess` responses and `assessment.updated` webhooks. Only takes effect while scoring is on. Nothing else in the response changes. |
-| **Model version** | Same card | Which bundle to load. A bundle that fails its parity check is refused, both when saving and when loading. |
+| **Score with the model** | Dashboard → Administration → **ML model settings** (superadmin) | Score every visit (live and test keys, lab or not) and every Pay request, and store the result. Takes effect within 30 s, no restart. |
+| **Include the score in the API** | Same page (superadmin) | Adds a `model` object to `/v1/assess` responses and `assessment.updated` webhooks. Only takes effect while scoring is on. Nothing else in the response changes. |
+| **Model version** | Same page | Which bundle to load. A bundle that fails its parity check is refused, both when saving and when loading. |
 
 To stop from the command line, set `ML_ENABLED=false` in `.env` and run `docker compose up -d merchant-api`. Or
 `UPDATE ml_settings SET scoring = false, api = false;` in the merchant database: the server picks it up within 30 s.
@@ -32,7 +32,8 @@ or break the rules.
 
 ## Dashboard
 
-When scoring is on, a **Show ML score** tick-box appears (remembered per browser). It's on:
+Showing or hiding ML data is a per-browser choice: the **Show ML data** switch on the ML model settings page, or the
+same **Show ML score** tick-box on the data pages. It only shows data while scoring is on. It's on:
 - Traffic & orders;
 - the visit page;
 - the test-run page.

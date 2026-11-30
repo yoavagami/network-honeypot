@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
 import { API_BASE, request } from "../api.js";
-import { MlSettingsCard } from "../components/MlControls.js";
 
 /** Training dataset snapshots (infrastructure/dataset/README.md): list, inspect and download. */
 interface Snapshot {
@@ -50,7 +49,6 @@ export function TrainingDataPage() {
   return (
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Training data</h1></div>
-      <MlSettingsCard />
       <p className="muted small" style={{ marginTop: 0 }}>
         Nightly snapshots (03:30 UTC) of every labelled test run and the honeypot's traffic, as Parquet. Train on <span className="mono">visits.parquet</span>:
         features are the <span className="mono">f_*</span> columns, the target is <span className="mono">label_kind</span>; split by run (<span className="mono">lab_label</span>).
