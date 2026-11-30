@@ -297,7 +297,20 @@
               "violations": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/Reason" } }
             }
           },
-          "evidence_id": { "type": ["string", "null"], "description": "The order's evidence record, once evidence is kept. Null for now." }
+          "evidence_id": { "type": ["string", "null"], "description": "The order's evidence record, once evidence is kept. Null for now." },
+          "model": {
+            "type": "object",
+            "description": "uHoney's ML model, in shadow. Present only when uHoney has its ML API switch on. It never changes `decision`: compare it with `score`.",
+            "required": ["version", "status", "score", "agent", "location", "reasons"],
+            "properties": {
+              "version": { "type": "string", "example": "m-20261130-899c6777" },
+              "status": { "type": "string", "enum": ["shadow"] },
+              "score": { "type": "number", "minimum": 0, "maximum": 1, "description": "P(automated: an AI agent or a bot)." },
+              "agent": { "type": ["string", "null"], "description": "Which browser agent, when the model thinks it's automated." },
+              "location": { "type": ["string", "null"], "enum": ["local", "cloud", null], "description": "Where that agent's browser ran: the shopper's own browser (local) or a cloud browser." },
+              "reasons": { "type": "array", "items": { "type": "object", "required": ["feature", "direction"], "properties": { "feature": { "type": "string" }, "direction": { "type": "string", "enum": ["automated", "human"] } } } }
+            }
+          }
         }
       },
       "FeedbackRequest": {

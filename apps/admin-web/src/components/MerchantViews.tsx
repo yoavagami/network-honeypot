@@ -3,6 +3,7 @@ import { AgentBadge, ControlChip, ProbabilityBar, TYPE_LABEL } from "./AgentBadg
 import { BarList } from "./BarList.js";
 import { StatCard } from "./StatCard.js";
 import type { Mode, OrderRow, Overview, VisitRow, IntegrationStatus } from "../merchantApi.js";
+import { ModelCells } from "./MlControls.js";
 
 /**
  * Views shared by the admin's Merchant traffic page (all merchants, filterable) and the merchant
@@ -113,14 +114,14 @@ function useRowLink() {
   });
 }
 
-export function VisitsTable({ visits, base, showMerchant, showLab, mode }: { visits: VisitRow[]; base: string; showMerchant?: boolean; showLab?: boolean; mode: Mode }) {
+export function VisitsTable({ visits, base, showMerchant, showLab, showModel, mode }: { visits: VisitRow[]; base: string; showMerchant?: boolean; showLab?: boolean; showModel?: boolean; mode: Mode }) {
   const rowLink = useRowLink();
   if (!visits.length) return <p className="muted">No visits yet.</p>;
   return (
     <table>
       <thead>
         <tr>
-          {showMerchant && <th>Merchant</th>}<th>Last seen</th>{showLab && <th>Lab</th>}<th>Recommendation</th><th>P(AI agent)</th><th>Type</th><th>Agent</th>
+          {showMerchant && <th>Merchant</th>}<th>Last seen</th>{showLab && <th>Lab</th>}<th>Recommendation</th><th>P(AI agent)</th>{showModel && <><th title="Shadow ML model: P(automated)">ML score</th><th title="Shadow ML model: which agent and browser, when it thinks it's automated">ML agent</th></>}<th>Type</th><th>Agent</th>
           <th>Driven by</th><th title="Browser-vs-request consistency checks that failed / were compared">Checks</th><th>Pages</th><th>Checkout</th><th>Network</th>
         </tr>
       </thead>
@@ -132,6 +133,7 @@ export function VisitsTable({ visits, base, showMerchant, showLab, mode }: { vis
             {showLab && <td className="mono small">{v.lab_label ? `${v.lab_label}${v.lab_verified ? "" : " (claimed)"}` : ""}</td>}
             <td><AgentBadge bucket={v.bucket} /></td>
             <td><Score p={v.probability} /></td>
+            {showModel && <ModelCells v={v} />}
             <td>{TYPE_LABEL[v.type] ?? v.type}</td>
             <td><AgentName agent={v.agent} verified={v.proven} /></td>
             <td><ControlChip mode={v.driver} handoverPath={v.handover?.page} /></td>

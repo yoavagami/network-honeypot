@@ -115,6 +115,8 @@ many visits are labelled, the agent/human balance, the agents covered, and every
 | `live_probability`, `live_bucket`, `live_type`, `live_agent`, `live_proven`, `live_driver` | What the **live scorer** said. For comparison only: **don't train on these** |
 | `scorer_version`, `feature_version` | Versions behind the row |
 | `f_*` | **The features.** About 100 numeric columns; empty = not measured |
+| `pay_f_*` | The same features **as of Pay** (the cut-off a Pay decision really has). Filled once ML is enabled on the server (`docs/ML.md`); empty before that or without a Pay |
+| `model_version`, `model_p_automated`, `model_agent`, `model_location` | What the **shadow ML model** said (`docs/ML.md`). Like `live_*`: for comparison only, **don't train on these** |
 
 Feature groups (`f_` prefix):
 

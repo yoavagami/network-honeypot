@@ -230,6 +230,24 @@ export interface Assessment {
   intent: { status: IntentStatus; score: number | null; violations: Reason[] };
   /** The order's evidence record, once evidence is kept. */
   evidence_id: string | null;
+  /**
+   * uHoney's ML model, in shadow: present only when uHoney has it switched on for the API. It never
+   * changes `decision`; it's there to compare with `score`.
+   */
+  model?: ModelOpinion;
+}
+
+export interface ModelOpinion {
+  version: string;
+  status: "shadow";
+  /** P(automated: an AI agent or a bot), 0–1. */
+  score: number;
+  /** Which browser agent the model thinks it is, when it thinks it's automated (null otherwise or unsure). */
+  agent: string | null;
+  /** Where that agent's browser ran: "local" (the shopper's own browser) or "cloud". */
+  location: string | null;
+  /** The strongest features and which way each pushed. */
+  reasons: Array<{ feature: string; direction: "automated" | "human" }>;
 }
 
 export interface CollectResponse { session_token: string; expires_at: string }

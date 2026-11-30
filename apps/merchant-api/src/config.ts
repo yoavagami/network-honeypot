@@ -32,6 +32,8 @@ export interface MerchantConfig {
   labLinkSecret: string | undefined;
   /** Site alerts (siteAlerts.ts): MERCHANT_ALERT_URL, MERCHANT_ALERT_IGNORE_IPS. */
   alerts: AlertConfig;
+  /** ML model in shadow (docs/ML.md): ML_ENABLED master switch (default off), bundles in ML_MODELS_DIR. */
+  ml: { enabled: boolean; modelsDir: string };
   /** Test only: allow webhook delivery to private addresses (local mock servers). */
   allowPrivateWebhookTargets: boolean;
 }
@@ -71,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): MerchantConfig
       ignore: parseIgnoreList(env.MERCHANT_ALERT_IGNORE_IPS),
       linkUrl: `${trimSlash(env.ADMIN_DASHBOARD_URL ?? dashboardUrl)}/merchants`,
     },
+    ml: { enabled: env.ML_ENABLED === "true", modelsDir: env.ML_MODELS_DIR ?? "/models" },
     allowPrivateWebhookTargets: false,
   };
 }

@@ -76,10 +76,11 @@ export async function buildVisitDetail(tx: MerchantTx, s: Scope, visitId: string
     .filter((e) => e.kind !== "fp" && e.kind !== "probe")
     .slice(0, 300)
     .map((e) => ({ kind: e.kind, name: e.name, path: e.path, at: e.created_at }));
+  const admin = audience === "admin";
   const assessments = await tx`
     SELECT assessment_id, order_id, amount, currency, decision, response->>'driver' AS driver, final, created_at
+           ${admin ? tx`, model_at_pay` : tx``}
     FROM assessments WHERE visit_id = ${visitId} ORDER BY created_at`;
-  const admin = audience === "admin";
 
   return {
     // Same fields as the honeypot visit detail (apps/admin-web AgentVisitDetail)…
@@ -124,5 +125,10 @@ export async function buildVisitDetail(tx: MerchantTx, s: Scope, visitId: string
       timeline,
       assessments,
     },
+    // The shadow ML model's opinion (docs/ML.md): uHoney admins only, never the merchant view.
+    model: admin && row.model_version ? {
+      version: row.model_version, score: row.model_score, pNonBrowser: row.model_p_non_browser, agent: row.model_agent,
+      location: row.model_location, reasons: row.model_reasons ?? [], scoredAt: row.model_scored_at,
+    } : null,
   };
 }

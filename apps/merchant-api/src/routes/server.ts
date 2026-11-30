@@ -1,4 +1,4 @@
-import { parseLabValue } from "@honeypot/detection";
+import { FEATURE_VERSION, parseLabValue, visitEvidence, visitFeatures } from "@honeypot/detection";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { assessRequest, feedbackRequest, ID_PATTERNS, type Policy } from "@honeypot/merchant-contract";
 import { withMerchant, type MerchantTx } from "@honeypot/merchant-db";
@@ -16,6 +16,7 @@ import { assessmentBody } from "../assessmentBody.js";
 import { recordDecision } from "../decisions.js";
 import { integrationStatus } from "../status.js";
 import { RateLimiter } from "../ratelimit.js";
+import { apiModel, ml } from "../ml/runtime.js";
 
 const perKey = new RateLimiter(600, 1000);
 /** Headers we never want: credentials of the merchant's own visitors. */
@@ -129,13 +130,26 @@ export function registerServerApi(app: FastifyInstance, deps: Deps) {
         assessmentId, merchantId: key.merchantId, livemode: key.livemode, final: false, createdAt: now, updatedAt: now, order: body.order,
         intentRef: body.intent_ref ?? null,
       }, verdict, policy);
+      // ML (docs/ML.md), only with ML_ENABLED: the features as of Pay (training data), the shadow model's
+      // score of them, and — only with the API switch on — that score in the response. Never the decision.
+      const rt = ml();
+      let featuresAtPay: Record<string, number> | null = null;
+      let modelAtPay = null;
+      if (rt.enabled) {
+        try { featuresAtPay = visitFeatures(visitEvidence(visit, now), verdict.score); } catch { featuresAtPay = null; }
+        modelAtPay = featuresAtPay ? rt.score(featuresAtPay) : null;
+        const m = rt.apiOn ? apiModel(modelAtPay) : undefined;
+        if (m) response.model = m;
+      }
       const serverMs = Math.round(performance.now() - started);
       await tx`
         INSERT INTO assessments (assessment_id, merchant_id, livemode, idempotency_key, request_hash, session_id, visit_id, order_id, amount, currency,
-                                 token_status, header_count, server_ms, response, decision, intent_ref, created_at, updated_at)
+                                 token_status, header_count, server_ms, response, decision, intent_ref, created_at, updated_at,
+                                 features_at_pay, feature_version, model_at_pay)
         VALUES (${assessmentId}, ${key.merchantId}, ${key.livemode}, ${idempotencyKey}, ${requestHash}, ${sessionId}, ${visitIdFor(key.merchantId, visit.id)},
                 ${body.order.id}, ${body.order.amount}, ${body.order.currency}, ${tokenStatus}, ${Object.keys(headers).length}, ${serverMs},
-                ${tx.json(response as any)}, ${response.decision}, ${body.intent_ref ?? null}, ${now}, ${now})`;
+                ${tx.json(response as any)}, ${response.decision}, ${body.intent_ref ?? null}, ${now}, ${now},
+                ${featuresAtPay ? tx.json(featuresAtPay as any) : null}, ${featuresAtPay ? FEATURE_VERSION : null}, ${modelAtPay ? tx.json(modelAtPay as any) : null})`;
       await recordDecision(tx, response, policy);
       return response;
     }).catch(async (err) => {

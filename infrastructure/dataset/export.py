@@ -48,6 +48,13 @@ def as_json_text(df: pd.DataFrame, cols):
     return df
 
 
+def expand_pay_features(df: pd.DataFrame) -> pd.DataFrame:
+    """features_at_pay → pay_f_* columns (numeric; null = not measured or no Pay)."""
+    pay = pd.json_normalize(df["pay_features"].map(lambda x: x or {}).tolist()).add_prefix("pay_f_")
+    pay.index = df.index
+    return pd.concat([df.drop(columns=["pay_features"]), pay], axis=1)
+
+
 def expand_features(df: pd.DataFrame) -> pd.DataFrame:
     feats = pd.json_normalize(df["features"].map(lambda x: x or {}).tolist()).add_prefix("f_")
     feats.index = df.index
@@ -83,14 +90,19 @@ def main():
              (SELECT a.order_id FROM assessments a WHERE a.visit_id = v.visit_id ORDER BY a.created_at DESC LIMIT 1) AS order_id,
              (SELECT a.amount FROM assessments a WHERE a.visit_id = v.visit_id ORDER BY a.created_at DESC LIMIT 1) AS order_amount,
              (SELECT a.decision FROM assessments a WHERE a.visit_id = v.visit_id ORDER BY a.created_at DESC LIMIT 1) AS order_decision,
-             (SELECT f.outcome FROM feedback f JOIN assessments a USING (assessment_id) WHERE a.visit_id = v.visit_id ORDER BY f.created_at DESC LIMIT 1) AS order_outcome
+             (SELECT f.outcome FROM feedback f JOIN assessments a USING (assessment_id) WHERE a.visit_id = v.visit_id ORDER BY f.created_at DESC LIMIT 1) AS order_outcome,
+             -- As of Pay (ML_ENABLED): the feature vector a Pay decision could know, as pay_f_* columns.
+             (SELECT a.features_at_pay FROM assessments a WHERE a.visit_id = v.visit_id AND a.features_at_pay IS NOT NULL ORDER BY a.created_at DESC LIMIT 1) AS pay_features,
+             -- The shadow ML model's opinion (comparison only, like live_*): never a feature.
+             v.model_version, v.model_score AS model_p_automated, v.model_agent, v.model_location
       FROM merchant_visits v JOIN lab_sessions s ON s.merchant_id = v.merchant_id AND s.session_id = v.session_id""")
     h_vis = q(hp, """
       SELECT 'honeypot' AS source, visit_id, NULL AS merchant_id, session_id::text, false AS livemode, first_at, last_at, page_count,
              NULL::boolean AS reached_checkout, NULL::boolean AS reached_pay, lab_label, lab_verified,
              probability AS live_probability, bucket AS live_bucket, type AS live_type, agent AS live_agent, proven AS live_proven,
              NULL AS live_driver, scorer_version, feature_version, features,
-             NULL AS order_id, NULL::bigint AS order_amount, NULL AS order_decision, NULL AS order_outcome
+             NULL AS order_id, NULL::bigint AS order_amount, NULL AS order_decision, NULL AS order_outcome,
+             NULL::jsonb AS pay_features, NULL AS model_version, NULL::real AS model_p_automated, NULL AS model_agent, NULL AS model_location
       FROM visit_scores""")
     visits = pd.concat([m_vis, h_vis], ignore_index=True)
     lab = runs[["label", "kind", "agent", "agent_location", "flow", "created_by_kind", "verdict"]].rename(columns={
@@ -100,7 +112,7 @@ def main():
     # Ground truth only from verified runs; anything else stays unlabelled (NaN), never "human".
     for col in ["label_kind", "label_agent", "label_agent_location", "label_flow", "label_source", "label_order_verdict"]:
         visits.loc[~visits["lab_verified"].fillna(False).astype(bool), col] = None
-    visits = expand_features(visits)
+    visits = expand_pay_features(expand_features(visits))
 
     # ------------------------------------------------------------------ events (raw) and pages
     m_ev = q(mc, """
