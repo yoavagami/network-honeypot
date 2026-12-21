@@ -102,7 +102,13 @@ export function registerServerApi(app: FastifyInstance, deps: Deps) {
         : [];
       // Fallback: the merchant's server forwards the tag's uhoney_lab cookie. Same rules as a beacon:
       // signed, unexpired, this merchant's (or uHoney's) run, and a merchant run must still be open.
-      if (!lab?.lab_verified && body.lab) {
+      // Only when no beacon of this session arrived (tag blocked or slow): if the tag did report and
+      // carried no run, the shopper didn't come through the run link in this tab, and the cookie is a
+      // leftover of an earlier test. A wrong label in the training data is worse than a missing one.
+      const [beacon] = tokenValid && !lab && body.lab
+        ? await tx`SELECT 1 FROM merchant_events WHERE merchant_id = ${key.merchantId} AND livemode = ${key.livemode} AND session_id = ${sessionId} AND kind <> 'assess' LIMIT 1`
+        : [];
+      if (!lab?.lab_verified && body.lab && !beacon) {
         const parsed = parseLabValue(body.lab, deps.config.labLinkSecret, Date.now(), { merchantId: key.merchantId });
         let verified = parsed?.verified ?? false;
         if (parsed && verified && parsed.label.startsWith("m.")) {
