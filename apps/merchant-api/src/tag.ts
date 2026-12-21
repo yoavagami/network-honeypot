@@ -14,9 +14,10 @@ import { fileURLToPath } from "node:url";
  *   - a page-view beacon per page and per single-page-app route change
  *   - the session token: kept in sessionStorage, added to forms as uhoney_token, uhoney.token()
  *   - uhoney.track(name, { orderId }) for pay_clicked and the other checkout events
- *   - test runs: ?lab= kept in sessionStorage and the first-party cookie uhoney_lab, sent on every beacon
+ *   - test runs: ?lab= kept for the tab (sessionStorage) and sent on every beacon; a browser-session
+ *     cookie uhoney_lab lets the merchant's server forward the run at Pay when no beacon arrived
  */
-export const TAG_VERSION = "1.2.0";
+export const TAG_VERSION = "1.2.1";
 
 const APP_JS = fileURLToPath(new URL("../../honeypot/static/app.js", import.meta.url));
 
@@ -58,26 +59,23 @@ const loader = (apiBase: string) => `
     var consented = cs.getAttribute("data-consent") !== "pending";
     var token = null, started = false, readyCbs = [], pending = [], lastPath = location.pathname;
     try { token = sessionStorage.getItem(STORE); } catch (e) {}
-    // Signed test-run links (?lab=<label>~<expires>~<sig>): kept in the tab (sessionStorage) and in a
-    // first-party cookie until the link expires, so a new tab, a reload or the merchant's own server
-    // at Pay (cookie uhoney_lab) still knows the run. The cookie holds only the signed run link.
+    // Signed test-run links (?lab=<label>~<expires>~<sig>): the run follows the tab it was opened in
+    // (sessionStorage: reloads and every page of that tab). The tag never reads the run back from a
+    // cookie: a run link opened once must not label later, unrelated shopping in other tabs. It does
+    // write a browser-session cookie (uhoney_lab) for one case only: the merchant's server forwards it
+    // at Pay, and uHoney uses it when no beacon of the session arrived. It holds only the signed link.
     var LAB_COOKIE = "uhoney_lab";
     var lab = null;
-    function readLabCookie() {
-      var m = document.cookie.match(/(?:^|;\s*)uhoney_lab=([^;]{1,200})/);
-      try { return m ? decodeURIComponent(m[1]) : null; } catch (e) { return null; }
-    }
     try {
       var labParam = new URLSearchParams(location.search).get("lab");
       if (labParam && labParam.length <= 120) {
         lab = labParam;
         try { sessionStorage.setItem("uhoney_lab", labParam); } catch (e) {}
         var exp = Number((labParam.split("~")[1]) || 0);
-        var maxAge = exp ? Math.min(Math.max(0, Math.floor(exp - Date.now() / 1000)), 30 * 86400) : 0;
-        if (maxAge > 0) document.cookie = LAB_COOKIE + "=" + encodeURIComponent(labParam) + "; Max-Age=" + maxAge + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+        // No Max-Age: gone when the browser closes (and never past the link's own expiry, checked server-side).
+        if (exp * 1000 > Date.now()) document.cookie = LAB_COOKIE + "=" + encodeURIComponent(labParam) + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
       } else {
         try { lab = sessionStorage.getItem("uhoney_lab"); } catch (e) {}
-        if (!lab) lab = readLabCookie();
       }
     } catch (e) {}
     function rid() {

@@ -536,12 +536,20 @@ describe.skipIf(!testPgUrl)("merchant flow end to end", () => {
     expect((await dash(A, "GET", `/m/api/lab-runs/m.mer_ABCDEFGH.nope-000000`)).statusCode).toBe(404);
     expect((await internal("GET", `/internal/merchant-lab-runs/${ar.json().run.label}`)).json().run.created_by_kind).toBe("uhoney");
 
-    // The merchant's server can forward the uhoney_lab cookie at Pay when the beacons carried no run.
-    const p2 = await collect(A, { kind: "page", pl: "pv_mrun0000004", path: "/checkout" });
-    const a2 = await server(A, "POST", "/v1/assess", { session_token: p2.json().session_token, lab, order: { id: "ord_mrun_2", amount: 990, currency: "EUR" }, request: { ip: "203.0.113.52", user_agent: CHROME, headers: { accept: "*/*", "accept-language": "en" } } });
+    // The merchant's server forwards the uhoney_lab cookie at Pay. uHoney uses it only when no beacon
+    // of the session arrived (tag blocked): here there is no session at all.
+    const payReq = { ip: "203.0.113.52", user_agent: CHROME, headers: { accept: "*/*", "accept-language": "en" } };
+    const a2 = await server(A, "POST", "/v1/assess", { lab, order: { id: "ord_mrun_2", amount: 990, currency: "EUR" }, request: payReq });
     expect(a2.statusCode, a2.body).toBe(200);
     const [ev2] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE kind = 'assess' AND data->'order'->>'id' = 'ord_mrun_2'`;
     expect(ev2).toMatchObject({ lab_label: run.label, lab_verified: true });
+    // A leftover cookie from an earlier test: this session's beacons arrived without a run, so the
+    // shopper didn't come through the run link and the order is not labelled.
+    const p2 = await collect(A, { kind: "page", pl: "pv_mrun0000004", path: "/checkout" });
+    const a3 = await server(A, "POST", "/v1/assess", { session_token: p2.json().session_token, lab, order: { id: "ord_mrun_3", amount: 990, currency: "EUR" }, request: payReq });
+    expect(a3.statusCode, a3.body).toBe(200);
+    const [ev3] = await db.admin`SELECT lab_label, lab_verified FROM merchant_events WHERE kind = 'assess' AND data->'order'->>'id' = 'ord_mrun_3'`;
+    expect(ev3).toMatchObject({ lab_label: null, lab_verified: false });
 
     // Paging: newest first, a cursor to the next page, no overlap.
     expect((await dash(A, "POST", "/m/api/lab-runs", { kind: "human", start_url: "http://localhost:3000/" })).statusCode).toBe(201);
