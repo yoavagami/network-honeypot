@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { DELETE_ALL_PHRASE, readinessAdmin, type Agent, type StorageSummary, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
-import { ConfirmButton, LevelBadge, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
+import { ConfirmButton, LevelBadge, ProtocolLabel, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Admin → Agent detection → Agent readiness (docs/agent-readiness/product-discovery.md §0). */
 
@@ -44,14 +44,14 @@ export function ReadinessSitesPage() {
       {error && <div className="banner error">{error}</div>}
       <div className="panel">
         <table>
-          <thead><tr><th>Site</th><th>Score</th><th>Web door</th><th>Protocol</th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
+          <thead><tr><th>Site</th><th>Score</th><th>Web door</th><th title="Agent checkout protocol (UCP / ACP): a direct machine path to buy. Hover a value for what it means.">Agent checkout protocol</th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
           <tbody>
             {data?.sites.map((s) => (
               <tr key={s.host}>
                 <td><Link to={`/readiness/runs/${s.run_id}`}>{s.host}</Link> <RunStatus r={s} /></td>
                 <td><ScoreNumber value={s.overall} size="1rem" /></td>
                 <td><LevelBadge level={s.web_level} /></td>
-                <td>{s.protocol_level ?? "–"}</td>
+                <td><ProtocolLabel level={s.protocol_level} /></td>
                 <td>{s.critical ? <span style={{ color: "var(--critical)" }}>{s.critical}</span> : 0}</td>
                 <td>{s.merchant_id ? <code className="small">{s.merchant_id}</code> : <span className="muted">–</span>}</td>
                 <td className="small">{fmtDate(s.completed_at)}</td>
