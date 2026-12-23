@@ -38,7 +38,10 @@ const HONEYPOT_NAV: NavItem[] = [
 ];
 
 // Only rendered for superadmins. Hiding the link is convenience; the real gate is the API's 404.
-const SUPERADMIN_NAV: NavItem[] = [{ to: "/access-log", label: "Access log" }];
+const SUPERADMIN_NAV: NavItem[] = [
+  { to: "/access-log", label: "Access log" },
+  { to: "/accounts", label: "Accounts" },
+];
 
 const AREA_INFO: Record<Area, { name: string; blurb: string }> = {
   detection: { name: "Agent detection", blurb: "Is this visitor to a merchant's shop an AI agent?" },
@@ -48,7 +51,7 @@ const AREA_INFO: Record<Area, { name: string; blurb: string }> = {
 
 export function areaOf(pathname: string): Area {
   if (pathname === "/honeypot" || pathname.startsWith("/honeypot/")) return "honeypot";
-  if (pathname.startsWith("/access-log")) return "admin";
+  if (pathname.startsWith("/access-log") || pathname.startsWith("/accounts")) return "admin";
   return "detection";
 }
 

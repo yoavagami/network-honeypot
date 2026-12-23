@@ -15,6 +15,7 @@ import { registerSearchRoutes } from "./routes/search.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerStreamRoute } from "./routes/stream.js";
 import { registerAccessLogRoutes } from "./routes/accessLog.js";
+import { registerAdminUserRoutes } from "./routes/adminUsers.js";
 import { registerAgentRoutes } from "./routes/agents.js";
 import { registerLabRoutes, syncLabRunKinds } from "./routes/lab.js";
 import { registerMerchantRoutes } from "./routes/merchants.js";
@@ -56,6 +57,7 @@ async function main() {
   registerSystemRoutes(app);
   registerStreamRoute(app);
   registerAccessLogRoutes(app);
+  registerAdminUserRoutes(app);
 
   await app.listen({ port: config.port, host: config.host });
   app.log.info({ msg: "admin-api listening", port: config.port });

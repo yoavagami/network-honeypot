@@ -54,6 +54,21 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 export type AdminRole = "admin" | "superadmin";
+export interface AdminAccount {
+  id: string;
+  username: string;
+  role: AdminRole;
+  disabled: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  activeSessions: number;
+  /** false for superadmin accounts, which are managed on the server only */
+  editable: boolean;
+}
+export interface AdminUsersResponse {
+  viewer: string;
+  accounts: AdminAccount[];
+}
 export interface AuthUser {
   username: string;
   role: AdminRole;
@@ -76,6 +91,14 @@ export const api = {
   me: () => request<AuthUser>("/api/auth/me"),
   /** Superadmin only — the API answers 404 for anyone else (see admin-api routes/accessLog.ts). */
   accessLog: (range: string) => request<AccessLogResponse>(`/api/access-log?${new URLSearchParams({ range })}`),
+  /** Superadmin only (admin-api routes/adminUsers.ts): dashboard accounts. */
+  adminUsers: () => request<AdminUsersResponse>("/api/admin-users"),
+  createAdminUser: (username: string, password: string) =>
+    request<{ id: string; username: string; role: AdminRole }>("/api/admin-users", { method: "POST", body: JSON.stringify({ username, password }) }),
+  updateAdminUser: (id: string, changes: { username?: string; password?: string }) =>
+    request<{ id: string; username: string; changed: string[] }>(`/api/admin-users/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  removeAdminUser: (id: string) => request<{ id: string; disabled: boolean }>(`/api/admin-users/${id}/remove`, { method: "POST" }),
+  restoreAdminUser: (id: string) => request<{ id: string; disabled: boolean }>(`/api/admin-users/${id}/restore`, { method: "POST" }),
 
   events: (params: Record<string, string> = {}) => request<{ data: EventRow[]; nextCursor: string | null }>(`/api/events?${new URLSearchParams(params)}`),
   event: (id: string) => request<{ event: EventRow; request: RequestRow | null; actor: ActorRow | null }>(`/api/events/${id}`),
