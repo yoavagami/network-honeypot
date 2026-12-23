@@ -1,5 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { CAPS, CATEGORIES, JOURNEY_EVIDENCE, LEVEL_NAMES, RUBRIC_VERSION, WEIGHTS, parseScanResult, scoreScan, weightFamily, DEFAULT_EVIDENCE, type EvidenceSettings, type Resolution, type ScanResult, type Score } from "@honeypot/readiness-core";
+import {
+  CAPS, CATEGORIES, GROUPS, JOURNEY_EVIDENCE, fixList, LEVEL_NAMES, RUBRIC_VERSION, WEIGHTS, parseScanResult, resolveEntitlements, scoreScan, weightFamily, DEFAULT_EVIDENCE,
+  type Entitlements, type EvidenceSettings, type Resolution, type ScanResult, type Score,
+} from "@honeypot/readiness-core";
 import type { Sql, Tx } from "./adapter.js";
 import type { EvidenceStore } from "./evidenceStore.js";
 
@@ -56,6 +59,7 @@ export async function saveResult(tx: Tx, runId: string, merchantId: string | nul
 
 export const RUN_LIST_COLUMNS = (sql: Sql | Tx) =>
   sql`run_id, host, merchant_id, status, agent_id, runner_kind, operator, depth, archetype, beta, rubric_version, overall, web_level, protocol_level, confidence, coverage, created_at, completed_at, error,
+      (score->'found'->>'score')::int AS found, (score->'bought'->>'score')::int AS bought,
       COALESCE(jsonb_array_length(result->'findings'), 0) AS findings, (score->'counts'->>'critical')::int AS critical, result->>'summary' AS summary`;
 
 export async function runDetail(sql: Sql | Tx, runId: string) {
@@ -64,11 +68,45 @@ export async function runDetail(sql: Sql | Tx, runId: string) {
   const evidence = await sql`SELECT evidence_id, key, kind, content_type, bytes, width, height, created_at FROM readiness.evidence WHERE run_id = ${runId} ORDER BY created_at`;
   const { runner_token_id, evidence_policy, ...rest } = run;
   // Runs scored before the breakdown existed: recompute it from the stored result. Same rubric → same numbers.
-  if (rest.result && rest.score && !rest.score.gains && rest.rubric_version === RUBRIC_VERSION) {
-    const parsed = parseScanResult(rest.result);
-    if (parsed.success) rest.score = scoreScan(parsed.data);
+  const parsed = rest.result ? parseScanResult(rest.result) : null;
+  if (parsed?.success && rest.score && (!rest.score.gains || !("found" in rest.score)) && rest.rubric_version === RUBRIC_VERSION) {
+    rest.score = scoreScan(parsed.data);
   }
-  return { run: rest, evidence, rubric: rubricFor(rest.archetype) };
+  // The gaps "Fix with AI" offers, ranked; the prompt itself is built on request (fix-prompt), within the plan.
+  const fixes = parsed?.success && rest.score ? fixList(parsed.data, rest.score) : [];
+  return { run: rest, evidence, rubric: rubricFor(rest.archetype), fixes };
+}
+
+/**
+ * Re-scores every completed run with the current rubric (after a rubric change), from the stored submission.
+ * Runs whose stored submission no longer parses are left alone and counted.
+ */
+export async function rescoreAll(sql: Sql) {
+  const runs = await sql<{ run_id: string; overall: number | null; result: unknown }[]>`SELECT run_id, overall, result FROM readiness.runs WHERE status = 'completed' AND result IS NOT NULL`;
+  let rescored = 0;
+  let skipped = 0;
+  const changes: Array<{ run_id: string; before: number | null; after: number | null }> = [];
+  for (const r of runs) {
+    const parsed = parseScanResult(r.result);
+    if (!parsed.success) { skipped++; continue; }
+    const score = scoreScan(parsed.data);
+    await sql`
+      UPDATE readiness.runs SET rubric_version = ${score.rubric_version}, overall = ${score.overall}, web_level = ${score.web_level},
+        protocol_level = ${score.protocol_level}, confidence = ${score.confidence}, coverage = ${score.coverage}, score = ${sql.json(score as any)}
+      WHERE run_id = ${r.run_id}`;
+    rescored++;
+    if (score.overall !== r.overall) changes.push({ run_id: r.run_id, before: r.overall, after: score.overall });
+  }
+  return { rubric_version: RUBRIC_VERSION, rescored, skipped, changes };
+}
+
+/** What a merchant's plan allows: feature defaults, then the plan, then their overrides. */
+export async function entitlementsFor(tx: Sql | Tx, merchantId: string): Promise<{ plan: { plan_id: string; name: string } | null; entitlements: Entitlements }> {
+  const [ent] = await tx<any[]>`SELECT plan_id, overrides FROM readiness.entitlements WHERE merchant_id = ${merchantId}`;
+  const [plan] = ent
+    ? await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE plan_id = ${ent.plan_id}`
+    : await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE is_default`;
+  return { plan: plan ? { plan_id: plan.plan_id, name: plan.name } : null, entitlements: resolveEntitlements(plan?.limits, ent?.overrides) };
 }
 
 /** Latest completed run per host, newest first (the "sites" view). */
@@ -124,6 +162,7 @@ export function rubricFor(archetype: string | null) {
     version: RUBRIC_VERSION,
     family,
     categories: CATEGORIES.map((c) => ({ ...c, weight: WEIGHTS[family][c.id] ?? 0 })),
+    groups: family === "commerce" ? GROUPS : [],
     caps: CAPS,
     levels: LEVEL_NAMES,
     journey_evidence: JOURNEY_EVIDENCE,

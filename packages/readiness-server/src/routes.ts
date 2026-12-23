@@ -1,13 +1,14 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
-  HOST_RE, EVIDENCE_KEY_RE, IMAGE_TYPES, MAX_TEXT_EVIDENCE_BYTES, RESOLUTIONS, imageSize, parseScanResult, runnerEvidencePolicy, scoreScan,
-  type ImageType,
+  ADMIN_ENTITLEMENTS, FEATURES, HOST_RE, EVIDENCE_KEY_RE, IMAGE_TYPES, MAX_TEXT_EVIDENCE_BYTES, RESOLUTIONS, buildFixPrompt, can, imageSize, limitOf,
+  parseScanResult, runnerEvidencePolicy, scoreScan, validateLimits, type Entitlements, type ImageType,
 } from "@honeypot/readiness-core";
 import type { ReadinessAdapter, Tx } from "./adapter.js";
 import { pgEvidenceStore, type EvidenceStore } from "./evidenceStore.js";
 import {
-  EVIDENCE_ID_RE, RUN_ID_RE, RUN_LIST_COLUMNS, audit, deleteImages, storageSummary, latestPerHost, newRunnerToken, randomId, readSettings, runDetail, saveResult, sha256,
+  EVIDENCE_ID_RE, RUN_ID_RE, RUN_LIST_COLUMNS, audit, deleteImages, entitlementsFor, storageSummary, latestPerHost, newRunnerToken, randomId, readSettings,
+  rescoreAll, runDetail, saveResult, sha256,
 } from "./store.js";
 
 export const RUNNER_PREFIX = "/internal/readiness/runner/";
@@ -49,6 +50,37 @@ const requestInput = z.object({
   depth: z.enum(["quick", "standard", "deep"]).default("standard"),
   note: z.string().trim().max(500).optional(),
 });
+
+const fixPromptInput = z.object({
+  findings: z.array(z.number().int().min(0).max(499)).max(500),
+  /** preview: building while selecting (not logged); copy / download: the merchant took it (logged). */
+  event: z.enum(["preview", "copy", "download"]).default("preview"),
+});
+const PLAN_ID_RE = /^[a-z0-9_]{1,40}$/;
+const MERCHANT_ID_RE = /^mer_[0-9A-HJKMNP-TV-Z]{8}$/;
+const planInput = z.object({
+  plan_id: z.string().regex(PLAN_ID_RE),
+  name: z.string().trim().min(1).max(80),
+  limits: z.record(z.unknown()),
+  make_default: z.boolean().default(false),
+});
+const entitlementInput = z.object({
+  merchant_id: z.string().regex(MERCHANT_ID_RE),
+  /** null with no overrides: back to the default plan. */
+  plan_id: z.string().regex(PLAN_ID_RE).nullable(),
+  overrides: z.record(z.unknown()).default({}),
+});
+
+/** The "Fix with AI" prompt for a stored run, within what the caller's plan allows. */
+function fixPromptFor(run: { host: string; result: unknown }, e: Entitlements, findings: number[]) {
+  const parsed = parseScanResult(run.result);
+  if (!parsed.success) return null;
+  const score = scoreScan(parsed.data);
+  const platform = typeof parsed.data.static.platform === "string" ? parsed.data.static.platform : null;
+  return buildFixPrompt(parsed.data, score, findings, {
+    site: run.host, platform, platformSteps: can(e, "fix_recipes_platform"), checklist: can(e, "fix_checklist"),
+  });
+}
 
 /**
  * Agent Readiness routes (docs/agent-readiness/product-discovery.md §0.6):
@@ -230,7 +262,77 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   app.get<{ Params: { id: string } }>(`${A}/runs/:id`, async (request, reply) => {
     if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
     const detail = await runDetail(sql, request.params.id);
-    return detail ? reply.send(detail) : notFound(reply);
+    return detail ? reply.send({ ...detail, entitlements: ADMIN_ENTITLEMENTS }) : notFound(reply);
+  });
+
+  app.post<{ Params: { id: string } }>(`${A}/runs/:id/fix-prompt`, async (request, reply) => {
+    if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
+    const p = fixPromptInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Say which fixes to include.", p.error.flatten());
+    const [run] = await sql<any[]>`SELECT run_id, host, merchant_id, result FROM readiness.runs WHERE run_id = ${request.params.id} AND status = 'completed'`;
+    if (!run) return notFound(reply);
+    const out = fixPromptFor(run, ADMIN_ENTITLEMENTS, p.data.findings);
+    if (!out) return conflict(reply, "This run's stored result can't be read.");
+    if (p.data.event !== "preview") await audit(sql, adminActor(request), `fix_prompt.${p.data.event}`, run.merchant_id, { run_id: run.run_id, findings: p.data.findings, counts: out.counts });
+    return reply.send(out);
+  });
+
+  // Plans: what each plan switches on or limits (everything is free in the beta). Superadmin-only changes, via admin-api.
+  app.get(`${A}/plans`, async (_request, reply) => {
+    const plans = await sql`SELECT plan_id, name, limits, is_default, created_at FROM readiness.plans ORDER BY is_default DESC, plan_id`;
+    const entitlements = await sql`SELECT merchant_id, plan_id, overrides, updated_at, updated_by FROM readiness.entitlements ORDER BY updated_at DESC`;
+    return reply.send({ features: FEATURES, plans, entitlements });
+  });
+  app.post(`${A}/plans`, async (request, reply) => {
+    const p = planInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid plan.", p.error.flatten());
+    const problems = validateLimits(p.data.limits);
+    if (problems.length) return bad(reply, problems.join("; "));
+    await sql.begin(async (tx) => {
+      await tx`INSERT INTO readiness.plans (plan_id, name, limits) VALUES (${p.data.plan_id}, ${p.data.name}, ${tx.json(p.data.limits as any)})
+               ON CONFLICT (plan_id) DO UPDATE SET name = EXCLUDED.name, limits = EXCLUDED.limits`;
+      if (p.data.make_default) {
+        await tx`UPDATE readiness.plans SET is_default = false WHERE is_default AND plan_id <> ${p.data.plan_id}`;
+        await tx`UPDATE readiness.plans SET is_default = true WHERE plan_id = ${p.data.plan_id}`;
+      }
+      await audit(tx, adminActor(request), "plan.saved", null, p.data);
+    });
+    const [plan] = await sql`SELECT plan_id, name, limits, is_default, created_at FROM readiness.plans WHERE plan_id = ${p.data.plan_id}`;
+    return reply.send({ plan });
+  });
+  app.post(`${A}/entitlements`, async (request, reply) => {
+    const p = entitlementInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid merchant plan.", p.error.flatten());
+    const problems = validateLimits(p.data.overrides);
+    if (problems.length) return bad(reply, problems.join("; "));
+    const d = p.data;
+    const out = await sql.begin(async (tx) => {
+      if (d.plan_id === null && Object.keys(d.overrides).length === 0) {
+        await tx`DELETE FROM readiness.entitlements WHERE merchant_id = ${d.merchant_id}`;
+        await audit(tx, adminActor(request), "entitlement.reset", d.merchant_id, {});
+        return { entitlement: null };
+      }
+      const [plan] = d.plan_id
+        ? await tx<any[]>`SELECT plan_id FROM readiness.plans WHERE plan_id = ${d.plan_id}`
+        : await tx<any[]>`SELECT plan_id FROM readiness.plans WHERE is_default`;
+      if (!plan) return { missing: true };
+      const [row] = await tx`
+        INSERT INTO readiness.entitlements (merchant_id, plan_id, overrides, updated_at, updated_by)
+        VALUES (${d.merchant_id}, ${plan.plan_id}, ${tx.json(d.overrides as any)}, now(), ${adapter.adminName(request)})
+        ON CONFLICT (merchant_id) DO UPDATE SET plan_id = EXCLUDED.plan_id, overrides = EXCLUDED.overrides, updated_at = now(), updated_by = EXCLUDED.updated_by
+        RETURNING merchant_id, plan_id, overrides, updated_at, updated_by`;
+      await audit(tx, adminActor(request), "entitlement.saved", d.merchant_id, { plan_id: plan.plan_id, overrides: d.overrides });
+      return { entitlement: row };
+    });
+    if ("missing" in out) return bad(reply, "No such plan.");
+    return reply.send(out);
+  });
+
+  // After a rubric change: recompute every stored run's score from its submission.
+  app.post(`${A}/rescore`, async (request, reply) => {
+    const out = await rescoreAll(sql);
+    await audit(sql, adminActor(request), "runs.rescored", null, { rubric_version: out.rubric_version, rescored: out.rescored, skipped: out.skipped, changed: out.changes.length });
+    return reply.send(out);
   });
 
   const sendEvidence = async (reply: FastifyReply, row: any, fetchSql: any) => {
@@ -348,13 +450,10 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
     const out = await scoped(request, async (tx, merchantId) => {
       const sites = await latestPerHost(tx, { merchantId });
       const requests = await tx`SELECT request_id, host, agent_id, depth, status, run_id, created_at FROM readiness.requests ORDER BY created_at DESC LIMIT 20`;
-      const [ent] = await tx<any[]>`SELECT plan_id, overrides FROM readiness.entitlements WHERE merchant_id = ${merchantId}`;
-      const [plan] = ent
-        ? await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE plan_id = ${ent.plan_id}`
-        : await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE is_default`;
+      const { plan, entitlements } = await entitlementsFor(tx, merchantId);
       const [usage] = await tx<{ used: number }[]>`SELECT count(*)::int AS used FROM readiness.requests WHERE created_at >= ${monthStart()} AND status <> 'cancelled'`;
       const used = usage?.used ?? 0;
-      return { sites, requests, plan: plan ? { ...plan, limits: { ...plan.limits, ...(ent?.overrides ?? {}) }, used_this_month: used } : null };
+      return { sites, requests, entitlements, plan: plan ? { ...plan, limits: entitlements, used_this_month: used } : null };
     });
     const storage = await scoped(request, (tx) => storageSummary(tx));
     return reply.send({ verified_hosts: hosts, ...out, storage: storage.total });
@@ -367,11 +466,35 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
 
   app.get<{ Params: { id: string } }>(`${M}/runs/:id`, async (request, reply) => {
     if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
-    const detail = await scoped(request, (tx) => runDetail(tx, request.params.id));
-    if (!detail || detail.run.status !== "completed") return notFound(reply);
+    const out = await scoped(request, async (tx, merchantId) => ({ detail: await runDetail(tx, request.params.id), ...(await entitlementsFor(tx, merchantId)) }));
+    if (!out.detail || out.detail.run.status !== "completed") return notFound(reply);
     // Who ran it internally (operator, token) stays internal.
-    const { operator, ...run } = detail.run;
-    return reply.send({ ...detail, run });
+    const { operator, ...run } = out.detail.run;
+    return reply.send({ ...out.detail, run, entitlements: out.entitlements });
+  });
+
+  app.post<{ Params: { id: string } }>(`${M}/runs/:id/fix-prompt`, async (request, reply) => {
+    const s = session(request);
+    if (!s) return reply.status(401).send({ error: { code: "unauthenticated", message: "Sign in required" } });
+    if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
+    const p = fixPromptInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Say which fixes to include.", p.error.flatten());
+    const res = await scoped(request, async (tx, merchantId) => {
+      const { entitlements } = await entitlementsFor(tx, merchantId);
+      if (!can(entitlements, "fix_with_ai")) return { forbidden: "Fix with AI isn't included in your plan." };
+      const max = limitOf(entitlements, "fix_max_selected");
+      if (max !== null && new Set(p.data.findings).size > max) return { forbidden: `Your plan includes up to ${max} fixes per prompt.` };
+      const [run] = await tx<any[]>`SELECT run_id, host, result FROM readiness.runs WHERE run_id = ${request.params.id} AND status = 'completed'`;
+      if (!run) return { notFound: true };
+      const out = fixPromptFor(run, entitlements, p.data.findings);
+      if (!out) return { unreadable: true };
+      if (p.data.event !== "preview") await audit(tx, `user:${s.email}`, `fix_prompt.${p.data.event}`, merchantId, { run_id: run.run_id, findings: p.data.findings, counts: out.counts });
+      return { out };
+    });
+    if ("forbidden" in res) return reply.status(403).send({ error: { code: "plan_limit", message: res.forbidden } });
+    if ("notFound" in res) return notFound(reply);
+    if ("unreadable" in res) return conflict(reply, "This run's stored result can't be read.");
+    return reply.send(res.out);
   });
 
   app.get<{ Params: { id: string } }>(`${M}/evidence/:id`, async (request, reply) => {
@@ -406,11 +529,7 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
     const ok = hosts.some((h) => h === p.data.host || `www.${h}` === p.data.host || h === `www.${p.data.host}`);
     if (!ok) return bad(reply, "You can request scans of your verified domains only. Verify a domain in Settings → Domains first.");
     const out = await scoped(request, async (tx, merchantId) => {
-      const [ent] = await tx<any[]>`SELECT plan_id, overrides FROM readiness.entitlements WHERE merchant_id = ${merchantId}`;
-      const [plan] = ent
-        ? await tx<any[]>`SELECT limits FROM readiness.plans WHERE plan_id = ${ent.plan_id}`
-        : await tx<any[]>`SELECT limits FROM readiness.plans WHERE is_default`;
-      const limits = { ...(plan?.limits ?? {}), ...(ent?.overrides ?? {}) };
+      const { entitlements: limits } = await entitlementsFor(tx, merchantId);
       const [usage] = await tx<{ used: number }[]>`SELECT count(*)::int AS used FROM readiness.requests WHERE created_at >= ${monthStart()} AND status <> 'cancelled'`;
       const used = usage?.used ?? 0;
       if (typeof limits.scan_requests_per_month === "number" && used >= limits.scan_requests_per_month) return { limited: limits.scan_requests_per_month as number };

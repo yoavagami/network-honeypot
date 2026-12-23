@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
-import { DELETE_ALL_PHRASE, readinessAdmin, type Agent, type StorageSummary, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
+import { DELETE_ALL_PHRASE, readinessAdmin, type FeatureDef, type PlanRow, type Agent, type StorageSummary, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
 import { ConfirmButton, LevelBadge, ProtocolLabel, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Admin → Agent detection → Agent readiness (docs/agent-readiness/product-discovery.md §0). */
@@ -26,6 +26,7 @@ function Tabs() {
       <Link className="badge info" to="/readiness">Sites</Link>
       <Link className="badge info" to="/readiness/runs">All runs</Link>
       <Link className="badge info" to="/readiness/requests">Scan requests</Link>
+      <Link className="badge info" to="/readiness/plans">Plans</Link>
       <Link className="badge info" to="/readiness/settings">Settings</Link>
     </div>
   );
@@ -44,12 +45,14 @@ export function ReadinessSitesPage() {
       {error && <div className="banner error">{error}</div>}
       <div className="panel">
         <table>
-          <thead><tr><th>Site</th><th>Score</th><th>Web door</th><th title="Agent checkout protocol (UCP / ACP): a direct machine path to buy. Hover a value for what it means.">Agent checkout protocol</th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
+          <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Web door</th><th title="Agent checkout protocol (UCP / ACP): a direct machine path to buy. Hover a value for what it means.">Agent checkout protocol</th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
           <tbody>
             {data?.sites.map((s) => (
               <tr key={s.host}>
                 <td><Link to={`/readiness/runs/${s.run_id}`}>{s.host}</Link> <RunStatus r={s} /></td>
                 <td><ScoreNumber value={s.overall} size="1rem" /></td>
+                <td><ScoreNumber value={s.bought} size="1rem" /></td>
+                <td><ScoreNumber value={s.found} size="1rem" /></td>
                 <td><LevelBadge level={s.web_level} /></td>
                 <td><ProtocolLabel level={s.protocol_level} /></td>
                 <td>{s.critical ? <span style={{ color: "var(--critical)" }}>{s.critical}</span> : 0}</td>
@@ -69,12 +72,14 @@ export function ReadinessSitesPage() {
 function RunsTable({ runs }: { runs: RunRow[] }) {
   return (
     <table>
-      <thead><tr><th>Site</th><th>Score</th><th>Web door</th><th>Agent</th><th>Runner</th><th>Findings</th><th>When</th></tr></thead>
+      <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Web door</th><th>Agent</th><th>Runner</th><th>Findings</th><th>When</th></tr></thead>
       <tbody>
         {runs.map((r) => (
           <tr key={r.run_id}>
             <td><Link to={`/readiness/runs/${r.run_id}`}>{r.host}</Link> <RunStatus r={r} /></td>
             <td><ScoreNumber value={r.overall} size="1rem" /></td>
+            <td><ScoreNumber value={r.bought} size="1rem" /></td>
+            <td><ScoreNumber value={r.found} size="1rem" /></td>
             <td><LevelBadge level={r.web_level} /></td>
             <td className="small">{r.agent_id}</td>
             <td className="small">{r.runner_kind}{r.operator ? ` · ${r.operator}` : ""}</td>
@@ -118,7 +123,8 @@ export function ReadinessRunPage() {
       </div>
       <Tabs />
       {error && <div className="banner error">{error}</div>}
-      {data && <RunReport detail={data} evidenceUrl={readinessAdmin.evidenceUrl} admin onDeleteImages={onDeleteImages} />}
+      {data && <RunReport detail={data} evidenceUrl={readinessAdmin.evidenceUrl} admin onDeleteImages={onDeleteImages}
+        buildFixPrompt={(findings, event) => readinessAdmin.fixPrompt(data.run.run_id, findings, event)} />}
     </div>
   );
 }
@@ -350,6 +356,171 @@ export function ReadinessSettingsPage() {
       <StoragePanel superadmin={superadmin} />
       {superadmin && <RunnerTokensPanel />}
       <AgentsPanel />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ plans (what each plan includes)
+
+function FeatureEditor({ features, limits, onChange, disabled }: {
+  features: FeatureDef[]; limits: Record<string, unknown>; onChange: (next: Record<string, unknown>) => void; disabled: boolean;
+}) {
+  const groups = [...new Set(features.map((f) => f.group))];
+  const valueOf = (f: FeatureDef) => (f.key in limits ? limits[f.key] : f.default);
+  return (
+    <table>
+      <tbody>
+        {groups.flatMap((g) => [
+          <tr key={`g-${g}`}><td colSpan={3} style={{ paddingTop: ".75rem" }}><strong>{g}</strong></td></tr>,
+          ...features.filter((f) => f.group === g).map((f) => {
+            const v = valueOf(f);
+            return (
+              <tr key={f.key}>
+                <td style={{ width: "34%" }}>{f.label} {f.planned && <span className="badge info" title="Not built yet; the switch is ready">planned</span>}<div className="small muted"><code>{f.key}</code></div></td>
+                <td className="small muted">{f.description}</td>
+                <td style={{ width: 150 }}>
+                  {f.kind === "switch"
+                    ? <label className="small"><input type="checkbox" disabled={disabled} checked={v === true} onChange={(e) => onChange({ ...limits, [f.key]: e.target.checked })} /> {v === true ? "On" : "Off"}</label>
+                    : <input type="number" min={0} disabled={disabled} placeholder="no limit" value={typeof v === "number" ? v : ""} style={{ width: 110 }}
+                        onChange={(e) => onChange({ ...limits, [f.key]: e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value))) })} />}
+                </td>
+              </tr>
+            );
+          }),
+        ])}
+      </tbody>
+    </table>
+  );
+}
+
+function PlanPanel({ plan, features, superadmin, onSaved }: { plan: PlanRow; features: FeatureDef[]; superadmin: boolean; onSaved: () => void }) {
+  const [limits, setLimits] = useState<Record<string, unknown>>(plan.limits);
+  const [name, setName] = useState(plan.name);
+  const [msg, setMsg] = useState<string | null>(null);
+  const dirty = JSON.stringify(limits) !== JSON.stringify(plan.limits) || name !== plan.name;
+  const save = async (makeDefault = false) => {
+    setMsg(null);
+    try {
+      await readinessAdmin.savePlan({ plan_id: plan.plan_id, name, limits, make_default: makeDefault });
+      setMsg("Saved.");
+      onSaved();
+    } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <div className="panel">
+      <div style={{ display: "flex", gap: ".75rem", alignItems: "center", flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0 }}>{plan.name}</h2>
+        <code className="small">{plan.plan_id}</code>
+        {plan.is_default && <span className="badge low" title="Merchants without their own plan get this one">default</span>}
+        {superadmin && <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Plan name" style={{ marginLeft: "auto" }} />}
+      </div>
+      <FeatureEditor features={features} limits={limits} onChange={setLimits} disabled={!superadmin} />
+      {superadmin && (
+        <div style={{ display: "flex", gap: ".5rem", marginTop: ".75rem", alignItems: "center" }}>
+          <button type="button" className="primary" disabled={!dirty} onClick={() => save(false)}>Save plan</button>
+          {!plan.is_default && <button type="button" className="ghost" onClick={() => save(true)}>Save and make default</button>}
+          {msg && <span className="small muted">{msg}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ReadinessPlansPage() {
+  const { role } = useAuth();
+  const superadmin = role === "superadmin";
+  const [data, error, reload] = useLoad(() => readinessAdmin.plans());
+  const [newId, setNewId] = useState("");
+  const [newName, setNewName] = useState("");
+  const [merchant, setMerchant] = useState({ merchant_id: "", plan_id: "", overrides: "{}" });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [rescore, setRescore] = useState<string | null>(null);
+  const defaultPlan = data?.plans.find((p) => p.is_default);
+
+  const createPlan = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    try {
+      await readinessAdmin.savePlan({ plan_id: newId.trim(), name: newName.trim() || newId.trim(), limits: defaultPlan?.limits ?? {} });
+      setNewId(""); setNewName(""); reload();
+    } catch (err) { setMsg(err instanceof Error ? err.message : String(err)); }
+  };
+  const saveMerchant = async (e: FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    let overrides: Record<string, unknown>;
+    try { overrides = JSON.parse(merchant.overrides || "{}"); } catch { setMsg("Overrides must be JSON, e.g. {\"fix_max_selected\": 10}"); return; }
+    try {
+      await readinessAdmin.saveEntitlement({ merchant_id: merchant.merchant_id.trim(), plan_id: merchant.plan_id || null, overrides });
+      setMerchant({ merchant_id: "", plan_id: "", overrides: "{}" }); reload();
+    } catch (err) { setMsg(err instanceof Error ? err.message : String(err)); }
+  };
+
+  return (
+    <div>
+      <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Agent readiness · plans</h1></div>
+      <Tabs />
+      <p className="muted small">
+        What each plan includes. Everything is free during the beta; to split free and paid later, add a plan and switch features off or set limits.
+        The server enforces these on every request. Admins always see everything.
+      </p>
+      {error && <div className="banner error">{error}</div>}
+      {msg && <div className="banner warn">{msg}</div>}
+      {data?.plans.map((p) => <PlanPanel key={`${p.plan_id}-${JSON.stringify(p.limits)}-${p.is_default}`} plan={p} features={data.features} superadmin={superadmin} onSaved={reload} />)}
+
+      {superadmin && (
+        <div className="panel">
+          <h2>New plan</h2>
+          <form onSubmit={createPlan} style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <input placeholder="plan id, e.g. pro" value={newId} onChange={(e) => setNewId(e.target.value.toLowerCase())} pattern="[a-z0-9_]{1,40}" required />
+            <input placeholder="Name, e.g. Pro" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <button className="primary" type="submit">Create (copies the default plan)</button>
+          </form>
+        </div>
+      )}
+
+      <div className="panel">
+        <h2>Merchant plans and overrides</h2>
+        <p className="small muted" style={{ marginTop: 0 }}>Merchants not listed get the default plan. Overrides change single features for one merchant (pilots, discounts).</p>
+        <table>
+          <thead><tr><th>Merchant</th><th>Plan</th><th>Overrides</th><th>Changed</th></tr></thead>
+          <tbody>
+            {data?.entitlements.map((e) => (
+              <tr key={e.merchant_id} onClick={() => superadmin && setMerchant({ merchant_id: e.merchant_id, plan_id: e.plan_id, overrides: JSON.stringify(e.overrides) })}>
+                <td><code>{e.merchant_id}</code></td><td>{e.plan_id}</td><td className="small"><code>{JSON.stringify(e.overrides)}</code></td>
+                <td className="small">{fmtDate(e.updated_at)}{e.updated_by ? ` · ${e.updated_by}` : ""}</td>
+              </tr>
+            ))}
+            {data && data.entitlements.length === 0 && <tr><td colSpan={4} className="muted">Every merchant is on the default plan.</td></tr>}
+          </tbody>
+        </table>
+        {superadmin && (
+          <form onSubmit={saveMerchant} style={{ display: "flex", gap: ".5rem", flexWrap: "wrap", marginTop: ".75rem" }}>
+            <input placeholder="mer_…" value={merchant.merchant_id} onChange={(e) => setMerchant({ ...merchant, merchant_id: e.target.value })} required pattern="mer_[0-9A-HJKMNP-TV-Z]{8}" />
+            <select value={merchant.plan_id} onChange={(e) => setMerchant({ ...merchant, plan_id: e.target.value })}>
+              <option value="">Default plan</option>
+              {data?.plans.map((p) => <option key={p.plan_id} value={p.plan_id}>{p.name}</option>)}
+            </select>
+            <input placeholder='{"fix_max_selected": 10}' value={merchant.overrides} onChange={(e) => setMerchant({ ...merchant, overrides: e.target.value })} style={{ minWidth: 260 }} />
+            <button className="primary" type="submit">Save</button>
+            <span className="small muted">Default plan with <code>{"{}"}</code> removes the merchant's own settings.</span>
+          </form>
+        )}
+      </div>
+
+      {superadmin && (
+        <div className="panel">
+          <h2>Scores after a rubric change</h2>
+          <p className="small muted" style={{ marginTop: 0 }}>Recomputes every stored run's score with the current rubric, from what the runner submitted.</p>
+          <ConfirmButton label="Rescore all runs" confirmLabel="Recompute every stored score?" onConfirm={async () => {
+            try {
+              const r = await readinessAdmin.rescore();
+              setRescore(`Rubric ${r.rubric_version}: ${r.rescored} runs rescored, ${r.changes.length} changed${r.skipped ? `, ${r.skipped} skipped (unreadable)` : ""}.`);
+            } catch (e) { setRescore(e instanceof Error ? e.message : String(e)); }
+          }} />
+          {rescore && <p className="small">{rescore}</p>}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { Finding, ScanResult } from "./schema.js";
 import {
-  CAPS, CATEGORIES, OUTCOME_LEVEL, RESULT_VALUE, RUBRIC_VERSION, SEVERITY_WEIGHT, WEIGHTS, weightFamily, type ProtocolLevel,
+  CAPS, CATEGORIES, GROUPS, OUTCOME_LEVEL, RESULT_VALUE, RUBRIC_VERSION, SEVERITY_WEIGHT, WEIGHTS, isInfoOnly, weightFamily, type ProtocolLevel,
 } from "./rubric.js";
 import type { CategoryId } from "./schema.js";
 
@@ -36,6 +36,17 @@ export interface CategoryScore {
   critical: number;
 }
 
+/** One of the two headline questions (rubric GROUPS): a weighted mean of its categories, then its own caps. */
+export interface GroupScore {
+  id: "found" | "bought";
+  label: string;
+  question: string;
+  score: number | null;
+  uncapped: number | null;
+  caps: string[];
+  categories: Array<{ id: CategoryId; weight: number; score: number | null }>;
+}
+
 export interface Score {
   rubric_version: string;
   family: string;
@@ -49,11 +60,19 @@ export interface Score {
   caps: string[];
   blockers: string[];
   counts: { findings: number; failed: number; critical: number; journeys: number };
-  /** For each failed or partial finding (by index in scan.findings): overall points gained if it passed. */
-  gains: Array<{ finding: number; check_id: string; category: CategoryId; gain: number }>;
+  /** Found and Bought (commerce sites; null otherwise). */
+  found: GroupScore | null;
+  bought: GroupScore | null;
+  /** Findings that count for nothing (rubric INFO_ONLY), by index in scan.findings. */
+  info_only: number[];
+  /**
+   * For each failed or partial finding (by index in scan.findings): points gained if it passed, overall
+   * and on each headline question.
+   */
+  gains: Array<{ finding: number; check_id: string; category: CategoryId; gain: number; found_gain: number; bought_gain: number }>;
 }
 
-const isTested = (f: Finding) => RESULT_VALUE[f.result] !== undefined;
+const isTested = (f: Finding) => RESULT_VALUE[f.result] !== undefined && !isInfoOnly(f.check_id);
 const weightOf = (f: Finding) => f.weight ?? (f.result === "pass" ? 3 : SEVERITY_WEIGHT[f.severity]);
 const isCriticalFail = (f: Finding) => f.severity === "critical" && f.result === "fail";
 const round = (n: number) => Math.round(n);
@@ -105,11 +124,16 @@ export function scoreScan(scan: ScanInput): Score {
   scan.findings.forEach((f, i) => {
     if (f.result !== "fail" && f.result !== "partial") return;
     const fixed = { ...scan, findings: scan.findings.map((g, j) => (j === i ? { ...g, result: "pass" as const } : g)) };
-    const after = computeScore(fixed).overall;
-    if (after === null || base.overall === null) return;
-    gains.push({ finding: i, check_id: f.check_id, category: f.category, gain: Math.max(0, after - base.overall) });
+    if (isInfoOnly(f.check_id)) return;
+    const after = computeScore(fixed);
+    if (after.overall === null || base.overall === null) return;
+    const delta = (a: GroupScore | null, b: GroupScore | null) => (a?.score != null && b?.score != null ? Math.max(0, a.score - b.score) : 0);
+    gains.push({
+      finding: i, check_id: f.check_id, category: f.category, gain: Math.max(0, after.overall - base.overall),
+      found_gain: delta(after.found, base.found), bought_gain: delta(after.bought, base.bought),
+    });
   });
-  gains.sort((a, b) => b.gain - a.gain);
+  gains.sort((a, b) => b.gain - a.gain || b.bought_gain + b.found_gain - (a.bought_gain + a.found_gain));
   return { ...base, gains };
 }
 
@@ -120,7 +144,7 @@ function computeScore(scan: ScanInput): Omit<Score, "gains"> {
   const fromJourney = journeyEvidence(scan.journeys);
 
   const categories: CategoryScore[] = CATEGORIES.map((c) => {
-    const all = scan.findings.filter((f) => f.category === c.id && f.result !== "not_applicable");
+    const all = scan.findings.filter((f) => f.category === c.id && f.result !== "not_applicable" && !isInfoOnly(f.check_id));
     const tested = all.filter(isTested);
     const items: ScoreItem[] = [];
     scan.findings.forEach((f, i) => {
@@ -183,9 +207,31 @@ function computeScore(scan: ScanInput): Omit<Score, "gains"> {
   const meanConf = tested.length ? tested.reduce((s, f) => s + f.confidence, 0) / tested.length : 0;
   const confidence = coverage >= 0.7 && meanConf >= 0.8 && scan.journeys.length > 0 ? "high" : coverage >= 0.4 && meanConf >= 0.6 ? "medium" : "low";
 
+  // The two headline questions. Access and trust caps work as they do overall; a closed web door caps Bought only.
+  const accessCritical = categories.find((c) => c.id === "A")!.critical > 0;
+  const trustCritical = categories.find((c) => c.id === "T")!.critical > 0;
+  const group = (id: "found" | "bought"): GroupScore => {
+    const g = GROUPS.find((x) => x.id === id)!;
+    const cats = Object.entries(g.weights).map(([cid, w]) => ({ id: cid as CategoryId, weight: w!, score: categories.find((c) => c.id === cid)!.score }));
+    let n = 0;
+    let d = 0;
+    for (const c of cats) if (c.score !== null) { n += c.weight * c.score; d += c.weight; }
+    let gs = d > 0 ? n / d : null;
+    const uncapped = gs === null ? null : round(gs);
+    const gcaps: string[] = [];
+    const cap = (limit: number, why: string) => { if (gs !== null) gs = Math.min(gs, limit); gcaps.push(why); };
+    if (accessCritical) cap(CAPS.criticalAccess, `Critical access failure caps ${g.label} at ${CAPS.criticalAccess}`);
+    if (id === "bought" && web_level === 0) cap(CAPS.webDoorClosed, `Web door closed caps ${g.label} at ${CAPS.webDoorClosed}`);
+    if (id === "bought" && trustCritical) cap(CAPS.criticalTrust, `Critical trust failure caps ${g.label} at ${CAPS.criticalTrust}`);
+    return { id, label: g.label, question: g.question, score: gs === null ? null : round(gs), uncapped, caps: gcaps, categories: cats };
+  };
+  const commerce = family === "commerce";
+  const info_only = scan.findings.flatMap((f, i) => (isInfoOnly(f.check_id) ? [i] : []));
+
   const blockers = [...new Set(scan.journeys.flatMap((j) => j.blockers))];
   return {
     rubric_version: RUBRIC_VERSION, family, overall: overall === null ? null : round(overall), web_level, protocol_level,
+    found: commerce ? group("found") : null, bought: commerce ? group("bought") : null, info_only,
     categories, coverage: Math.round(coverage * 100) / 100, confidence, caps, blockers,
     counts: { findings: scan.findings.length, failed: tested.filter((f) => f.result === "fail").length, critical: tested.filter(isCriticalFail).length, journeys: scan.journeys.length },
   };

@@ -27,7 +27,7 @@ import { AccountsPage } from "./pages/AccountsPage.js";
 import { MerchantsPage, MerchantTrafficPage, MerchantTrafficVisitPage, MerchantTrafficOrderPage } from "./pages/MerchantsAdmin.js";
 import { TrainingDataPage } from "./pages/TrainingDataPage.js";
 import { MlSettingsPage } from "./pages/MlSettingsPage.js";
-import { ReadinessSitesPage, ReadinessRunsPage, ReadinessRunPage, ReadinessRequestsPage, ReadinessSettingsPage } from "./readiness/AdminPages.js";
+import { ReadinessSitesPage, ReadinessRunsPage, ReadinessRunPage, ReadinessRequestsPage, ReadinessSettingsPage, ReadinessPlansPage } from "./readiness/AdminPages.js";
 import { MerchantReadinessPage, MerchantReadinessRunPage } from "./readiness/MerchantPages.js";
 import {
   MerchantAuthProvider, RequireMerchant, MerchantLayout, MerchantLoginPage, MerchantInvitePage, MerchantOverviewPage, MerchantLivePage,
@@ -140,6 +140,7 @@ function AdminApp() {
           <Route path="readiness/runs/:id" element={<ReadinessRunPage />} />
           <Route path="readiness/requests" element={<ReadinessRequestsPage />} />
           <Route path="readiness/settings" element={<ReadinessSettingsPage />} />
+          <Route path="readiness/plans" element={<ReadinessPlansPage />} />
           <Route path="test-runs" element={<TestRunsPage />} />
           <Route path="test-runs/:label" element={<TestRunPage />} />
           <Route path="merchant-traffic/visits/:id" element={<MerchantTrafficVisitPage />} />

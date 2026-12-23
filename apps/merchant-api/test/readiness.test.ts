@@ -113,7 +113,8 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     const score = done.json().score;
     expect(score.overall).toBeLessThan(100);
     expect(score.web_level).toBe(4);
-    expect(score.rubric_version).toBe("0.2");
+    expect(score.rubric_version).toBe("0.3");
+    expect(score.found.score).toBeLessThan(score.bought.score);
 
     const mine = await dash(A, "GET", "/m/api/readiness/runs");
     expect(mine.statusCode).toBe(200);
@@ -121,7 +122,7 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     const detail = (await dash(A, "GET", `/m/api/readiness/runs/${A.run}`)).json();
     expect(detail.run).not.toHaveProperty("operator");
     // The report explains itself: category guide, evidence per category, gains per failed check.
-    expect(detail.rubric.categories.find((c: any) => c.id === "C")).toMatchObject({ label: "Product & offer data", weight: 20, why: expect.any(String) });
+    expect(detail.rubric.categories.find((c: any) => c.id === "C")).toMatchObject({ label: "Product & offer data", weight: 15, why: expect.any(String) });
     expect(detail.run.score.gains[0]).toMatchObject({ check_id: "C.jsonld.missing", gain: expect.any(Number) });
     expect(detail.run.score.categories.find((c: any) => c.id === "E").items[0]).toMatchObject({ source: "journey" });
     expect(detail.run.result.findings).toHaveLength(3);
@@ -241,6 +242,60 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     const d = (await internal("GET", `/internal/readiness/runs/${open.run_id}`)).json();
     expect(d.run.score.overall).toBe(done.score.overall);
     expect(d.run.score.gains.length).toBeGreaterThan(0);
+  });
+
+  it("Fix with AI: ranked gaps in the report, a prompt built on the server, within the merchant's plan", async () => {
+    const detail = (await dash(A, "GET", `/m/api/readiness/runs/${A.run}`)).json();
+    expect(detail.entitlements).toMatchObject({ fix_with_ai: true, fix_checklist: true, fix_max_selected: null });
+    expect(detail.fixes[0]).toMatchObject({ check_id: "C.jsonld.missing", kind: "code", goal: "found", preselected: true });
+    const picked = detail.fixes.filter((x: any) => x.preselected).map((x: any) => x.finding);
+
+    const preview = await dash(A, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().prompt).toMatch(/Product structured data/);
+    expect(preview.json().tokens).toBeGreaterThan(0);
+    const audited = async () => (await db.admin`SELECT count(*)::int AS n FROM readiness.audit WHERE action LIKE 'fix_prompt.%' AND merchant_id = ${A.id}`)[0]!.n;
+    expect(await audited()).toBe(0); // previews aren't logged
+    expect((await dash(A, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked, event: "copy" })).statusCode).toBe(200);
+    expect(await audited()).toBe(1);
+
+    // Other merchants can't build prompts for this run.
+    expect((await dash(B, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked })).statusCode).toBe(404);
+
+    // A plan limit is enforced on the server, then a switch turns the feature off; resetting restores the default.
+    expect((await internal("POST", "/internal/readiness/entitlements", { merchant_id: A.id, plan_id: null, overrides: { fix_max_selected: 0 } })).statusCode).toBe(200);
+    expect((await dash(A, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked })).statusCode).toBe(403);
+    expect((await internal("POST", "/internal/readiness/entitlements", { merchant_id: A.id, plan_id: null, overrides: { fix_with_ai: false } })).statusCode).toBe(200);
+    expect((await dash(A, "GET", `/m/api/readiness/runs/${A.run}`)).json().entitlements.fix_with_ai).toBe(false);
+    expect((await dash(A, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked })).statusCode).toBe(403);
+    expect((await internal("POST", "/internal/readiness/entitlements", { merchant_id: A.id, plan_id: null, overrides: {} })).json()).toEqual({ entitlement: null });
+    expect((await dash(A, "POST", `/m/api/readiness/runs/${A.run}/fix-prompt`, { findings: picked })).statusCode).toBe(200);
+
+    // Admins always can.
+    expect((await internal("POST", `/internal/readiness/runs/${A.run}/fix-prompt`, { findings: picked, event: "download" })).statusCode).toBe(200);
+  });
+
+  it("plans: the feature list, plan edits validated, a new default plan applies to merchants without one", async () => {
+    const plans = (await internal("GET", "/internal/readiness/plans")).json();
+    expect(plans.features.map((f: any) => f.key)).toContain("fix_with_ai");
+    expect(plans.plans[0]).toMatchObject({ plan_id: "free_beta", is_default: true, limits: { fix_with_ai: true, fix_max_selected: null } });
+    expect((await internal("POST", "/internal/readiness/plans", { plan_id: "pro", name: "Pro", limits: { fix_with_ai: "yes" } })).statusCode).toBe(400);
+    expect((await internal("POST", "/internal/readiness/plans", { plan_id: "starter", name: "Starter", limits: { fix_max_selected: 3, fix_checklist: false }, make_default: true })).statusCode).toBe(200);
+    const e = (await dash(A, "GET", "/m/api/readiness/overview")).json().entitlements;
+    expect(e).toMatchObject({ fix_max_selected: 3, fix_checklist: false, fix_with_ai: true });
+    // Put the beta plan back as the default.
+    expect((await internal("POST", "/internal/readiness/plans", { plan_id: "free_beta", name: "Free (beta)", limits: plans.plans[0].limits, make_default: true })).statusCode).toBe(200);
+    expect((await dash(A, "GET", "/m/api/readiness/overview")).json().entitlements.fix_max_selected).toBeNull();
+  });
+
+  it("rescore recomputes stored runs with the current rubric", async () => {
+    await db.admin`UPDATE readiness.runs SET rubric_version = '0.2', overall = 1 WHERE run_id = ${A.run}`;
+    const out = (await internal("POST", "/internal/readiness/rescore")).json();
+    expect(out.rubric_version).toBe("0.3");
+    expect(out.rescored).toBeGreaterThan(0);
+    const [row] = await db.admin<any[]>`SELECT rubric_version, overall FROM readiness.runs WHERE run_id = ${A.run}`;
+    expect(row).toMatchObject({ rubric_version: "0.3" });
+    expect(row.overall).toBeGreaterThan(1);
   });
 
   it("a revoked runner token stops working", async () => {

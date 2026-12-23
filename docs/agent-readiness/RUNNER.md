@@ -7,7 +7,7 @@ the decisions behind it are in `product-discovery.md` (§0); this page covers wh
 
 | Part | Where | What it does |
 |---|---|---|
-| Rubric and scoring | `packages/readiness-core` | ScanResult v1 schema, rubric 0.2, `scoreScan`, evidence limits. Pure TypeScript, no uHoney imports. |
+| Rubric and scoring | `packages/readiness-core` | ScanResult v1 schema, rubric 0.3 (Found and Bought), `scoreScan`, evidence limits, "Fix with AI" recipes (`fixes.ts`) and plan features (`features.ts`). Pure TypeScript, no uHoney imports. |
 | Server module | `packages/readiness-server` | Runner protocol, admin and merchant routes, screenshot store (S3) and deletion. Talks to uHoney only through `ReadinessAdapter`. |
 | Data | `packages/merchant-db/migrations/0011_readiness.sql` | Its own `readiness` schema and `readiness_rw` role, row-level security for merchants. |
 | Host | `apps/merchant-api/src/readiness.ts` | The adapter: tenancy, merchant sessions, verified domains. |
@@ -17,6 +17,23 @@ the decisions behind it are in `product-discovery.md` (§0); this page covers wh
 
 To split it out later: move the two packages, point the adapter at uHoney's internal API instead of SQL, and
 move the `readiness` schema. Nothing else in uHoney imports them except `apps/merchant-api/src/readiness.ts`.
+
+## Scores, Fix with AI and plans (rubric 0.3)
+
+- **Two headline questions** on commerce sites: **Bought** (can an AI agent complete a purchase: getting in, page clarity,
+  search and cart, checkout) and **Found** (can AI shopping engines find and understand the products: getting in,
+  discoverability, product and offer data, protocols and feeds). The overall score stays, with access and checkout weighted up.
+- **Info-only checks**: a check whose second part is an agent-file topic (`llms`, `llms_txt`, `wellknown`, `mcp`, `webmcp`,
+  `nlweb`, `a2a`, `agent_card`, `agents_json`, `auth_md`, `skills`, `markdown`, `ai_plugin`; see `INFO_ONLY_TOPICS`) is
+  listed but worth 0 points: agents rarely fetch these files (our honeypot logs; reports/Agent commerce optimization landscape.md).
+- **Fix with AI**: each failed check maps to a recipe (`RECIPES` in `fixes.ts`, most specific match wins, else the runner's
+  `recommendation`). Recipes are tagged code / settings / program / info. Code fixes go into a prompt for an AI coding
+  assistant; settings and programs into a checklist. The prompt is built on the server (`POST …/runs/:id/fix-prompt`), within
+  the merchant's plan; copies and downloads are audited. Runners help most by using recipe check ids and sending
+  `static.platform` (shopify, woocommerce, magento, bigcommerce, custom) so the steps match the shop.
+- **Plans**: every feature is a switch or a limit (`FEATURES` in `features.ts`). A merchant gets the defaults, then their plan,
+  then their overrides. Everything is on in `free_beta`. Superadmins edit plans under Agent readiness → Plans, which also has
+  "Rescore all runs" for after a rubric change.
 
 ## The flow
 
