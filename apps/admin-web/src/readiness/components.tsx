@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { CategoryBreakdown, FixFirst, HowScoringWorks, JourneyFunnel } from "./explain.js";
 import { FixWithAI, can } from "./fixWithAi.js";
 import type { DeleteResult, Entitlements, EvidenceRow, Finding, FixEvent, FixPrompt, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
@@ -17,10 +18,95 @@ const PROTOCOL_INFO: Record<string, { name: string; help: string }> = {
 };
 const PROTOCOL_INTRO = "Agent checkout protocol (UCP / ACP): a direct machine path to buy, without clicking through pages.";
 
+/**
+ * A label with an explanation that opens on click or tap (and Enter/Space), closes on Escape or a click
+ * elsewhere. Unlike a title tooltip it works on touch and keyboard, and it never triggers a row link.
+ */
+export function InfoTip({ label, children, width = 300 }: { label: ReactNode; children: ReactNode; width?: number }) {
+  // Fixed to the viewport, so panels that scroll sideways (tables) don't clip it.
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const open = pos !== null;
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const w = Math.min(width, window.innerWidth - 16);
+    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) });
+  };
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) { setPos(null); if (e instanceof KeyboardEvent) btn.current?.focus(); }
+    };
+    const hide = () => setPos(null);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close);
+      window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide);
+    };
+  }, [open]);
+  return (
+    <span className="infotip" ref={ref}>
+      <button type="button" ref={btn} className="infotip-trigger" aria-expanded={open} aria-controls={id}
+        onClick={(e) => { e.stopPropagation(); open ? setPos(null) : place(); }}>
+        {label}<span className="infotip-icon" aria-hidden="true">i</span>
+      </button>
+      {pos && <span id={id} role="note" className="infotip-pop" style={{ width: Math.min(width, window.innerWidth - 16), top: pos.top, left: pos.left }}>{children}</span>}
+    </span>
+  );
+}
+
+/** Every value, weakest to strongest, with the current one marked: the explanation behind the protocol column. */
+function ProtocolExplainer({ level }: { level?: string }) {
+  return (
+    <>
+      <strong>Agent checkout protocol (UCP / ACP)</strong>
+      <span style={{ display: "block", margin: ".25rem 0 .5rem" }}>{PROTOCOL_INTRO.replace(/^Agent checkout protocol \(UCP \/ ACP\): /, "")}</span>
+      {Object.entries(PROTOCOL_INFO).map(([k, v]) => (
+        <span key={k} style={{ display: "block", marginBottom: ".3rem", opacity: level && k !== level ? 0.65 : 1 }}>
+          {k === level ? "▸ " : ""}<strong>{v.name}</strong>: {v.help}
+        </span>
+      ))}
+      <span style={{ display: "block", marginTop: ".4rem" }} className="muted">It counts for little in the score: what agents can do on your normal pages matters far more today.</span>
+    </>
+  );
+}
+
 export function ProtocolLabel({ level }: { level: string | null | undefined }) {
   if (!level) return <span className="muted">–</span>;
   const info = PROTOCOL_INFO[level];
-  return <span title={`${PROTOCOL_INTRO}\n${info?.help ?? ""}`} style={{ cursor: "help", borderBottom: "1px dotted currentColor" }}>{info?.name ?? level}</span>;
+  return <InfoTip label={info?.name ?? level}><ProtocolExplainer level={level} /></InfoTip>;
+}
+
+/** The column header with the same explanation, for tables. */
+export function ProtocolHeader() {
+  return <InfoTip label="Agent checkout protocol"><ProtocolExplainer /></InfoTip>;
+}
+
+export const FOUND_HELP = "Can AI shopping engines find and understand your products? Product data readable without JavaScript, structured price and stock, sitemap and robots.txt, feeds.";
+export const BOUGHT_HELP = "Can an AI agent complete a purchase? Measured by an agent actually trying: getting in, choosing the product and size, cart and checkout.";
+
+/**
+ * Row props that open `to` on click or Enter, so the whole row is the link (the site name stays a real link
+ * for middle-click and screen readers). Clicks on links, buttons and inputs inside the row keep their own action.
+ */
+export function useRowLink() {
+  const navigate = useNavigate();
+  return (to: string) => ({
+    className: "row-link",
+    tabIndex: 0,
+    onClick: (e: React.MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, .infotip")) return;
+      if (e.metaKey || e.ctrlKey) window.open(to, "_blank");
+      else navigate(to);
+    },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" && e.target === e.currentTarget) navigate(to); },
+  });
 }
 const OUTCOME_NAMES: Record<string, string> = {
   completed_purchase: "Completed a purchase", reached_checkout: "Reached checkout", reached_checkout_login: "Reached checkout (sign-in first)",
@@ -140,7 +226,7 @@ export function ScoreSummary({ score, entitlements }: { score: Score; entitlemen
       <div className="stat-grid">
         <div className="stat-card"><div className="label">Agent readiness</div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
         <div className="stat-card"><div className="label" title="How far a browser-based AI agent got in your shop">How far agents get</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
-        <div className="stat-card"><div className="label" title="A direct machine path to buy, without clicking through pages">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}><ProtocolLabel level={score.protocol_level} /></div></div>
+        <div className="stat-card"><div className="label">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}><ProtocolLabel level={score.protocol_level} /></div></div>
         <div className="stat-card"><div className="label">Confidence</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.confidence} <span className="muted small">· {Math.round(score.coverage * 100)}% coverage</span></div></div>
       </div>
       {score.caps.length > 0 && (

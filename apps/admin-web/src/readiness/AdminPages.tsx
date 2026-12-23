@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { DELETE_ALL_PHRASE, readinessAdmin, type FeatureDef, type PlanRow, type Agent, type StorageSummary, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
-import { ConfirmButton, LevelBadge, ProtocolLabel, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
+import { BOUGHT_HELP, ConfirmButton, FOUND_HELP, InfoTip, LevelBadge, ProtocolHeader, ProtocolLabel, RunReport, useRowLink, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Admin → Agent detection → Agent readiness (docs/agent-readiness/product-discovery.md §0). */
 
@@ -33,6 +33,7 @@ function Tabs() {
 }
 
 export function ReadinessSitesPage() {
+  const rowLink = useRowLink();
   const [data, error] = useLoad(() => readinessAdmin.sites());
   return (
     <div>
@@ -45,10 +46,10 @@ export function ReadinessSitesPage() {
       {error && <div className="banner error">{error}</div>}
       <div className="panel">
         <table>
-          <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Web door</th><th title="Agent checkout protocol (UCP / ACP): a direct machine path to buy. Hover a value for what it means.">Agent checkout protocol</th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
+          <thead><tr><th>Site</th><th>Score</th><th><InfoTip label="Bought" width={260}>{BOUGHT_HELP}</InfoTip></th><th><InfoTip label="Found" width={260}>{FOUND_HELP}</InfoTip></th><th>Web door</th><th><ProtocolHeader /></th><th>Critical</th><th>Merchant</th><th>Last scan</th><th>Runs</th></tr></thead>
           <tbody>
             {data?.sites.map((s) => (
-              <tr key={s.host}>
+              <tr key={s.host} {...rowLink(`/readiness/runs/${s.run_id}`)}>
                 <td><Link to={`/readiness/runs/${s.run_id}`}>{s.host}</Link> <RunStatus r={s} /></td>
                 <td><ScoreNumber value={s.overall} size="1rem" /></td>
                 <td><ScoreNumber value={s.bought} size="1rem" /></td>
@@ -61,7 +62,7 @@ export function ReadinessSitesPage() {
                 <td><Link to={`/readiness/runs?host=${encodeURIComponent(s.host)}`}>{s.runs}</Link></td>
               </tr>
             ))}
-            {data && data.sites.length === 0 && <tr><td colSpan={8} className="muted">No scans yet. Run one from Claude Code (docs/agent-readiness/RUNNER.md).</td></tr>}
+            {data && data.sites.length === 0 && <tr><td colSpan={10} className="muted">No scans yet. Run one from Claude Code (docs/agent-readiness/RUNNER.md).</td></tr>}
           </tbody>
         </table>
       </div>
@@ -70,12 +71,13 @@ export function ReadinessSitesPage() {
 }
 
 function RunsTable({ runs }: { runs: RunRow[] }) {
+  const rowLink = useRowLink();
   return (
     <table>
-      <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Web door</th><th>Agent</th><th>Runner</th><th>Findings</th><th>When</th></tr></thead>
+      <thead><tr><th>Site</th><th>Score</th><th><InfoTip label="Bought" width={260}>{BOUGHT_HELP}</InfoTip></th><th><InfoTip label="Found" width={260}>{FOUND_HELP}</InfoTip></th><th>Web door</th><th>Agent</th><th>Runner</th><th>Findings</th><th>When</th></tr></thead>
       <tbody>
         {runs.map((r) => (
-          <tr key={r.run_id}>
+          <tr key={r.run_id} {...rowLink(`/readiness/runs/${r.run_id}`)}>
             <td><Link to={`/readiness/runs/${r.run_id}`}>{r.host}</Link> <RunStatus r={r} /></td>
             <td><ScoreNumber value={r.overall} size="1rem" /></td>
             <td><ScoreNumber value={r.bought} size="1rem" /></td>

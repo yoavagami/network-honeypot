@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMerchant } from "../pages/MerchantPortal.js";
 import { readinessMerchant, type MerchantOverview, type RunDetail } from "./api.js";
-import { ConfirmButton, LevelBadge, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
+import { BOUGHT_HELP, ConfirmButton, FOUND_HELP, InfoTip, LevelBadge, RunReport, useRowLink, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Merchant portal → Agent readiness: scans of the merchant's own verified domains. */
 
 export function MerchantReadinessPage() {
   const { me } = useMerchant();
+  const rowLink = useRowLink();
   const [data, setData] = useState<MerchantOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [host, setHost] = useState("");
@@ -37,10 +38,10 @@ export function MerchantReadinessPage() {
       <div className="panel">
         <h2>Your sites</h2>
         <table>
-          <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Agents get to</th><th>To fix</th><th>Last scan</th></tr></thead>
+          <thead><tr><th>Site</th><th>Score</th><th><InfoTip label="Bought" width={260}>{BOUGHT_HELP}</InfoTip></th><th><InfoTip label="Found" width={260}>{FOUND_HELP}</InfoTip></th><th>Agents get to</th><th>To fix</th><th>Last scan</th></tr></thead>
           <tbody>
             {data?.sites.map((s) => (
-              <tr key={s.host}>
+              <tr key={s.host} {...rowLink(`/m/readiness/${s.run_id}`)}>
                 <td><Link to={`/m/readiness/${s.run_id}`}>{s.host}</Link> <RunStatus r={s} /></td>
                 <td><ScoreNumber value={s.overall} size="1rem" /></td>
                 <td><ScoreNumber value={s.bought} size="1rem" /></td>
