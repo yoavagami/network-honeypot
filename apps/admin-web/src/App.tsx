@@ -23,6 +23,7 @@ import { FirstContactPage } from "./pages/FirstContactPage.js";
 import { SearchPage } from "./pages/SearchPage.js";
 import { EventDetailPage } from "./pages/EventDetailPage.js";
 import { AccessLogPage } from "./pages/AccessLogPage.js";
+import { AccountsPage } from "./pages/AccountsPage.js";
 import { MerchantsPage, MerchantTrafficPage, MerchantTrafficVisitPage, MerchantTrafficOrderPage } from "./pages/MerchantsAdmin.js";
 import { TrainingDataPage } from "./pages/TrainingDataPage.js";
 import { MlSettingsPage } from "./pages/MlSettingsPage.js";
@@ -139,6 +140,14 @@ function AdminApp() {
             element={
               <RequireSuperadmin>
                 <AccessLogPage />
+              </RequireSuperadmin>
+            }
+          />
+          <Route
+            path="accounts"
+            element={
+              <RequireSuperadmin>
+                <AccountsPage />
               </RequireSuperadmin>
             }
           />

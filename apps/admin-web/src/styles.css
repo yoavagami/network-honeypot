@@ -228,3 +228,15 @@ tr.selected td { background: color-mix(in srgb, var(--accent, #c78a1d) 14%, tran
 details > summary { cursor: pointer; padding: .35rem 0; }
 .run-pill { display: inline-block; padding: .05rem .45rem; border-radius: 999px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #c7a6ff; background: #261b3d; border: 1px solid #4b3577; vertical-align: middle; }
 .run-pill:hover { border-color: #c7a6ff; }
+
+/* Accounts page (superadmin): pages/AccountsPage.tsx */
+.accounts input[type="password"], .accounts input[type="text"] { min-width: 12rem; }
+.accounts input[type="password"] {
+  background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text);
+  padding: .4rem .6rem; border-radius: 6px; font-size: .85rem;
+}
+.accounts .account-form { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.accounts .row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.accounts button.ghost.danger { border-color: #4a1c1c; color: #e0672c; }
+.accounts tr.removed td { opacity: .55; }
+.accounts tr.editing td { background: rgba(255,255,255,.02); }
