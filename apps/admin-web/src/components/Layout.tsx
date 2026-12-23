@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import { SiteAlertBadge } from "./SiteAlertBadge.js";
@@ -55,10 +55,24 @@ export function areaOf(pathname: string): Area {
   return "detection";
 }
 
-const COLLAPSE_KEY = "uh.nav.honeypotCollapsed";
+/** Each group's open/closed state, remembered per browser. (The honeypot key predates the detection one.) */
+const COLLAPSE_KEYS = { detection: "uh.nav.detectionCollapsed", honeypot: "uh.nav.honeypotCollapsed" } as const;
+type Group = keyof typeof COLLAPSE_KEYS;
 
-function readCollapsed(): boolean {
-  try { return localStorage.getItem(COLLAPSE_KEY) === "1"; } catch { return false; }
+function readCollapsed(group: Group): boolean {
+  try { return localStorage.getItem(COLLAPSE_KEYS[group]) === "1"; } catch { return false; }
+}
+function writeCollapsed(group: Group, value: boolean) {
+  try { localStorage.setItem(COLLAPSE_KEYS[group], value ? "1" : "0"); } catch { /* private mode: not remembered */ }
+}
+
+function GroupHead({ title, open, onToggle }: { title: string; open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="nav-group-head toggle" onClick={onToggle} aria-expanded={open} title={open ? `Collapse ${title}` : `Expand ${title}`}>
+      <span className="nav-group-title">{title}</span>
+      <span className="chevron" aria-hidden>{open ? "▾" : "▸"}</span>
+    </button>
+  );
 }
 
 function NavGroup({ items, badgeOn }: { items: NavItem[]; badgeOn?: string }) {
@@ -78,15 +92,21 @@ export function Layout() {
   const { username, role, logout } = useAuth();
   const { pathname } = useLocation();
   const area = areaOf(pathname);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
-  // An open honeypot page always shows its group, whatever the remembered state.
-  const honeypotOpen = !collapsed || area === "honeypot";
+  const [collapsed, setCollapsed] = useState<Record<Group, boolean>>(() => ({ detection: readCollapsed("detection"), honeypot: readCollapsed("honeypot") }));
 
-  function toggle() {
-    const next = !collapsed;
-    setCollapsed(next);
-    try { localStorage.setItem(COLLAPSE_KEY, next ? "1" : "0"); } catch { /* private mode: not remembered */ }
+  function setGroup(group: Group, value: boolean) {
+    setCollapsed((c) => ({ ...c, [group]: value }));
+    writeCollapsed(group, value);
   }
+
+  // Moving into an area opens its group once, so the page you're on is visible in the menu.
+  // After that the buttons always work: you can collapse the group you're in.
+  const lastArea = useRef(area);
+  useEffect(() => {
+    if (lastArea.current !== area && (area === "detection" || area === "honeypot") && collapsed[area]) setGroup(area, false);
+    lastArea.current = area;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [area]);
 
   return (
     <div className="app-shell">
@@ -94,20 +114,15 @@ export function Layout() {
         <div className="brand">uHoney Console</div>
 
         <section className="nav-group area-detection">
-          <div className="nav-group-head">
-            <span className="nav-group-title">Agent detection</span>
-          </div>
+          <GroupHead title="Agent detection" open={!collapsed.detection} onToggle={() => setGroup("detection", !collapsed.detection)} />
           <div className="nav-group-blurb">{AREA_INFO.detection.blurb}</div>
-          <NavGroup items={DETECTION_NAV} badgeOn="/merchants" />
+          {!collapsed.detection && <NavGroup items={DETECTION_NAV} badgeOn="/merchants" />}
         </section>
 
         <section className="nav-group area-honeypot">
-          <button type="button" className="nav-group-head toggle" onClick={toggle} aria-expanded={honeypotOpen} disabled={area === "honeypot"}>
-            <span className="nav-group-title">Honeypot</span>
-            <span className="chevron" aria-hidden>{honeypotOpen ? "▾" : "▸"}</span>
-          </button>
+          <GroupHead title="Honeypot" open={!collapsed.honeypot} onToggle={() => setGroup("honeypot", !collapsed.honeypot)} />
           <div className="nav-group-blurb">{AREA_INFO.honeypot.blurb}</div>
-          {honeypotOpen && <NavGroup items={HONEYPOT_NAV} />}
+          {!collapsed.honeypot && <NavGroup items={HONEYPOT_NAV} />}
         </section>
 
         {role === "superadmin" && (
