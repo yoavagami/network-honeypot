@@ -113,7 +113,7 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     const score = done.json().score;
     expect(score.overall).toBeLessThan(100);
     expect(score.web_level).toBe(4);
-    expect(score.rubric_version).toBe("0.3");
+    expect(score.rubric_version).toBe("0.3.1");
     expect(score.found.score).toBeLessThan(score.bought.score);
 
     const mine = await dash(A, "GET", "/m/api/readiness/runs");
@@ -291,10 +291,10 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
   it("rescore recomputes stored runs with the current rubric", async () => {
     await db.admin`UPDATE readiness.runs SET rubric_version = '0.2', overall = 1 WHERE run_id = ${A.run}`;
     const out = (await internal("POST", "/internal/readiness/rescore")).json();
-    expect(out.rubric_version).toBe("0.3");
+    expect(out.rubric_version).toBe("0.3.1");
     expect(out.rescored).toBeGreaterThan(0);
     const [row] = await db.admin<any[]>`SELECT rubric_version, overall FROM readiness.runs WHERE run_id = ${A.run}`;
-    expect(row).toMatchObject({ rubric_version: "0.3" });
+    expect(row).toMatchObject({ rubric_version: "0.3.1" });
     expect(row.overall).toBeGreaterThan(1);
   });
 

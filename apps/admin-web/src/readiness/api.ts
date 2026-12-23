@@ -19,7 +19,7 @@ export interface CategoryScore {
 export interface CategoryGuide { id: string; name: string; label: string; question: string; what: string; why: string; stage: string; weight: number }
 export interface GroupGuide { id: "found" | "bought"; label: string; question: string; what: string; weights: Record<string, number> }
 export interface Rubric { version: string; family: string; categories: CategoryGuide[]; groups?: GroupGuide[]; caps: Record<string, number>; levels: string[] }
-export interface GroupScore { id: "found" | "bought"; label: string; question: string; score: number | null; uncapped: number | null; caps: string[]; categories: Array<{ id: string; weight: number; score: number | null }> }
+export interface GroupScore { id: "found" | "bought"; label: string; question: string; score: number | null; uncapped: number | null; caps: string[]; categories: Array<{ id: string; weight: number; score: number | null }>; potential?: number | null }
 export interface Score {
   rubric_version: string; family: string; overall: number | null; web_level: number | null; protocol_level: string;
   categories: CategoryScore[]; coverage: number; confidence: "high" | "medium" | "low"; caps: string[]; blockers: string[];
@@ -32,7 +32,7 @@ export interface Score {
 export type FixKind = "code" | "settings" | "program" | "info";
 export interface FixItem {
   finding: number; check_id: string; category: string; severity: Severity; result: Result; title: string; kind: FixKind; goal: "found" | "bought";
-  gain: number; found_gain: number; bought_gain: number; url: string; preselected: boolean;
+  gain: number; found_gain: number; bought_gain: number; url: string; preselected: boolean; why?: string;
 }
 export interface FixPrompt { prompt: string; checklist: string; tokens: number; counts: { code: number; settings: number; program: number; info: number; total: number } }
 export type FixEvent = "preview" | "copy" | "download";

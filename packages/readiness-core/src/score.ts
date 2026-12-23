@@ -45,6 +45,8 @@ export interface GroupScore {
   uncapped: number | null;
   caps: string[];
   categories: Array<{ id: CategoryId; weight: number; score: number | null }>;
+  /** This score if every failed or partly passed check in these categories passed (null when nothing to fix). */
+  potential: number | null;
 }
 
 export interface Score {
@@ -134,6 +136,15 @@ export function scoreScan(scan: ScanInput): Score {
     });
   });
   gains.sort((a, b) => b.gain - a.gain || b.bought_gain + b.found_gain - (a.bought_gain + a.found_gain));
+  // Each headline question if everything fixable in its categories passed: "fix all of these → N".
+  for (const g of [base.found, base.bought]) {
+    if (!g) continue;
+    const cats = new Set(g.categories.map((c) => c.id));
+    const open = (f: Finding) => cats.has(f.category) && (f.result === "fail" || f.result === "partial") && !isInfoOnly(f.check_id);
+    if (!scan.findings.some(open)) continue;
+    const fixed = computeScore({ ...scan, findings: scan.findings.map((f) => (open(f) ? { ...f, result: "pass" as const } : f)) });
+    g.potential = (g.id === "found" ? fixed.found : fixed.bought)?.score ?? null;
+  }
   return { ...base, gains };
 }
 
@@ -223,7 +234,7 @@ function computeScore(scan: ScanInput): Omit<Score, "gains"> {
     if (accessCritical) cap(CAPS.criticalAccess, `Critical access failure caps ${g.label} at ${CAPS.criticalAccess}`);
     if (id === "bought" && web_level === 0) cap(CAPS.webDoorClosed, `Web door closed caps ${g.label} at ${CAPS.webDoorClosed}`);
     if (id === "bought" && trustCritical) cap(CAPS.criticalTrust, `Critical trust failure caps ${g.label} at ${CAPS.criticalTrust}`);
-    return { id, label: g.label, question: g.question, score: gs === null ? null : round(gs), uncapped, caps: gcaps, categories: cats };
+    return { id, label: g.label, question: g.question, score: gs === null ? null : round(gs), uncapped, caps: gcaps, categories: cats, potential: null };
   };
   const commerce = family === "commerce";
   const info_only = scan.findings.flatMap((f, i) => (isInfoOnly(f.check_id) ? [i] : []));

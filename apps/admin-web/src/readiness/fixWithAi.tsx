@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CategoryGuide, Entitlements, EvidenceRow, Finding, FixEvent, FixItem, FixKind, FixPrompt, Rubric, Score } from "./api.js";
 import { FindingCard } from "./explain.js";
+import { InfoTip } from "./infotip.js";
+import { GroupExplainer } from "./scoreExplain.js";
+import type { GroupScore } from "./api.js";
 
 /**
  * "Fix with AI": pick gaps (top five by impact pre-selected), see the prompt size, copy it into an AI coding
@@ -111,11 +114,15 @@ export function FixWithAI({ fixes, findings, score, rubric, evidence, url, build
     build([...selected], "download").catch(() => undefined);
   };
 
-  const section = (title: string, question: string, value: number | null | undefined, items: FixItem[]) => items.length > 0 && (
+  const section = (title: string, question: string, g: GroupScore | null | undefined, items: FixItem[]) => items.length > 0 && (
     <div style={{ marginTop: "1rem" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: ".6rem" }}>
         <strong>{title}</strong>
-        {value != null && <span className="muted small">{value}/100</span>}
+        {g?.score != null && (
+          <span className="small"><InfoTip hover width={420} label={<span className="muted">{g.score}/100</span>}>
+            <GroupExplainer g={g} score={score} rubric={rubric} findings={findings} fixes={fixes} />
+          </InfoTip></span>
+        )}
         <span className="muted small" style={{ marginLeft: "auto" }}>{items.filter((x) => selected.has(x.finding)).length}/{items.length} selected</span>
       </div>
       <div className="small muted" style={{ marginBottom: ".25rem" }}>{question}</div>
@@ -138,16 +145,16 @@ export function FixWithAI({ fixes, findings, score, rubric, evidence, url, build
         The top {Math.min(5, max ?? 5)} gaps by impact are pre-selected. Adjust, then copy the prompt into your AI coding assistant
         (Claude Code, Cursor, Copilot). Fixes outside the code go into a separate checklist. Each fix ends with a test, and a new scan confirms it.
       </p>
-      {section("Bought", score.bought?.question ?? "Can an AI agent complete a purchase?", score.bought?.score, groups.bought)}
-      {section("Found", score.found?.question ?? "Can AI shopping engines find and understand your products?", score.found?.score, groups.found)}
+      {section("Bought", score.bought?.question ?? "Can an AI agent complete a purchase?", score.bought, groups.bought)}
+      {section("Found", score.found?.question ?? "Can AI shopping engines find and understand your products?", score.found, groups.found)}
       {groups.optional.length > 0 && (
         <div style={{ marginTop: "1rem" }}>
           <button type="button" className="ghost small" onClick={() => setShowOptional(!showOptional)} aria-expanded={showOptional}>
-            {showOptional ? "▾" : "▸"} Optional: agent files with no measured effect yet ({groups.optional.length})
+            {showOptional ? "▾" : "▸"} Optional, 0 points ({groups.optional.length})
           </button>
           {showOptional && (
             <>
-              <p className="small muted">Files like llms.txt and /.well-known agent files. Our logs and public studies show AI agents rarely fetch them, so they're worth 0 points. Do them last, if at all.</p>
+              <p className="small muted">Good practice that doesn't change what agents can do today, so worth 0 points: for example llms.txt and /.well-known agent files (agents rarely fetch them), or a robots.txt when none exists (no file means everything is allowed). Open one to see why.</p>
               {groups.optional.map((it) => (
                 <GapRow key={it.finding} it={it} f={findings[it.finding]} checked={selected.has(it.finding)} disabled={atLimit}
                   onToggle={() => toggle(it.finding)} guide={guide(it.category)} evidence={evidence} url={url} />

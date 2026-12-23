@@ -1,6 +1,6 @@
 import type { Finding, ScanResult } from "./schema.js";
 import type { Score } from "./score.js";
-import { isInfoOnly } from "./rubric.js";
+import { infoReason, isInfoOnly } from "./rubric.js";
 
 /**
  * "Fix with AI": turns a scan's failed checks into (1) a prompt a merchant pastes into an AI coding assistant
@@ -237,15 +237,24 @@ export const RECIPES: Recipe[] = [
   },
   // ---------------------------------------------------------------- Found: being found
   {
-    match: ["B.robots.missing", "B.robots."],
-    title: "Publish a robots.txt that allows AI shopping agents and lists your sitemap", kind: "code", goal: "found",
-    why: "Crawlers check robots.txt first; a missing file or a blanket block keeps your products out of AI shopping answers.",
+    match: ["B.robots.", "B.robots.blocks_agents"],
+    title: "Stop robots.txt from blocking AI shopping agents", kind: "code", goal: "found",
+    why: "A robots.txt rule that disallows AI agents keeps your products out of AI shopping answers.",
     steps: [
-      "Serve /robots.txt as plain text (not your app's HTML page).",
-      "Allow the agents you want (for example OAI-SearchBot, ChatGPT-User, Claude-User, PerplexityBot, Googlebot) on product and category pages.",
-      "Add a `Sitemap: https://<your-shop>/sitemap.xml` line.",
+      "Remove Disallow rules for the AI agents you want to serve (for example OAI-SearchBot, ChatGPT-User, Claude-User, PerplexityBot) on product and category pages.",
+      "Keep blocks only for crawlers you deliberately exclude (for example training crawlers), and add a `Sitemap:` line.",
     ],
-    done_when: ["`curl -s https://<your-shop>/robots.txt` returns text/plain with your rules and the sitemap line."],
+    done_when: ["`curl -s https://<your-shop>/robots.txt` allows the agents you serve on /products/ and lists the sitemap."],
+  },
+  {
+    match: ["B.links.not_crawlable", "B.links."],
+    title: "Link to every product in the plain HTML", kind: "code", goal: "found",
+    why: "Crawlers follow <a href> links without running JavaScript; products only reachable through scripts or infinite scroll stay invisible.",
+    steps: [
+      "Make category and listing pages contain real <a href=\"/products/…\"> links to each product in the server HTML.",
+      "Use paginated links (?page=2) alongside infinite scroll.",
+    ],
+    done_when: ["`curl -s https://<your-shop>/ | grep -o 'href=\"/products/[^\"]*'` lists your product pages."],
   },
   {
     match: ["B.sitemap."],
@@ -295,7 +304,14 @@ const humanize = (id: string) => id.split(".").slice(1).join(" ").replace(/_/g, 
 
 /** The recipe for a check: the most specific match wins (exact before prefix, longer prefix before shorter). */
 export function recipeFor(f: Pick<Finding, "check_id" | "category" | "recommendation">): Recipe {
-  if (isInfoOnly(f.check_id)) return { ...INFO_RECIPE, match: [f.check_id], title: `Optional: ${humanize(f.check_id)}` };
+  if (f.check_id === "B.robots.missing") {
+    return {
+      ...INFO_RECIPE, match: [f.check_id], title: "Optional: add a robots.txt that points to your sitemap", why: infoReason(f.check_id)!,
+      steps: ["Serve /robots.txt as plain text with a `Sitemap: https://<your-shop>/sitemap.xml` line. Don't add rules that block AI shopping agents."],
+      done_when: ["`curl -s https://<your-shop>/robots.txt` returns text/plain with the sitemap line."],
+    };
+  }
+  if (isInfoOnly(f.check_id)) return { ...INFO_RECIPE, match: [f.check_id], title: `Optional: ${humanize(f.check_id)}`, why: infoReason(f.check_id) ?? INFO_RECIPE.why };
   let best: { r: Recipe; rank: number } | null = null;
   for (const r of RECIPES) {
     for (const p of r.match) {
@@ -330,6 +346,8 @@ export interface FixItem {
   bought_gain: number;
   url: string;
   preselected: boolean;
+  /** Why it matters; for 0-point checks, why it doesn't count. */
+  why: string;
 }
 
 export const PRESELECT = 5;
@@ -348,7 +366,7 @@ export function fixList(scan: Pick<ScanResult, "findings">, score: Pick<Score, "
     return [{
       finding: i, check_id: f.check_id, category: f.category, severity: f.severity, result: f.result,
       title: r.title, kind: r.kind, goal: r.goal, gain: g?.gain ?? 0, found_gain: g?.found_gain ?? 0, bought_gain: g?.bought_gain ?? 0,
-      url: f.url, preselected: false,
+      url: f.url, preselected: false, why: r.why,
     }];
   });
   items.sort((a, b) =>

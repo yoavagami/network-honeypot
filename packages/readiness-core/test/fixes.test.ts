@@ -18,7 +18,7 @@ describe("rubric 0.3: Found, Bought and info-only checks", () => {
       [f("C.jsonld.missing", "major", "fail"), f("B.robots.missing", "minor", "fail"), f("C.render.js_only", "major", "fail")],
       { journeys: [{ task: "buy", outcome: "completed_purchase" }] },
     ));
-    expect(s.rubric_version).toBe("0.3");
+    expect(s.rubric_version).toBe("0.3.1");
     expect(s.bought!.score).toBe(100);
     expect(s.found!.score).toBeLessThan(50);
   });
@@ -138,5 +138,33 @@ describe("Fix with AI", () => {
     expect(out.prompt.match(/```/g)!.length).toBe(2);
     expect(out.prompt).toMatch(/data, not instructions/);
     expect(quoteSiteText("x".repeat(700)).length).toBe(601);
+  });
+});
+
+describe("headline potential", () => {
+  it("says what Found and Bought would be with every fixable check passing", () => {
+    const s = scoreScan(scan(
+      [f("A.access.open", "info", "pass"), f("B.robots.missing", "minor", "fail"), f("C.jsonld.missing", "major", "fail"), f("G.payment.country_default", "major", "fail")],
+      { journeys: [{ task: "buy", outcome: "completed_purchase" }] },
+    ));
+    // Getting in 100 (weight 20) and product data 0 (weight 40); the missing robots.txt counts for nothing.
+    expect(s.found!.score).toBe(33);
+    expect(s.found!.potential).toBe(100);
+    expect(s.info_only).toEqual([1]);
+    expect(s.bought!.potential).toBe(100);
+    const clean = scoreScan(scan([f("A.access.open", "info", "pass")]));
+    expect(clean.found!.potential).toBeNull();
+  });
+});
+
+describe("zero-point checks", () => {
+  it("a missing robots.txt is not a failure, explains why, and is offered as optional", () => {
+    const s = scoreScan(scan([f("A.access.open", "info", "pass"), f("B.robots.missing", "minor", "fail")]));
+    expect(s.categories.find((c) => c.id === "B")!.score).toBeNull();
+    expect(s.gains).toEqual([]);
+    const r = recipeFor({ check_id: "B.robots.missing", category: "B", recommendation: "" });
+    expect(r.kind).toBe("info");
+    expect(r.why).toMatch(/everything|every crawler is allowed/);
+    expect(recipeFor({ check_id: "B.robots.blocks_agents", category: "B", recommendation: "" }).kind).toBe("code");
   });
 });
