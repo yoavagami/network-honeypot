@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { DEFAULT_EVIDENCE, type EvidenceSettings, type Resolution, type ScanResult, type Score } from "@honeypot/readiness-core";
 import type { Sql, Tx } from "./adapter.js";
+import type { EvidenceStore } from "./evidenceStore.js";
 
 const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 export function randomId(prefix: string, n = 20) {
@@ -74,4 +75,39 @@ export async function latestPerHost(sql: Sql | Tx, opts: { merchantId?: string |
     WHERE status = 'completed' ${opts.merchantId ? sql`AND merchant_id = ${opts.merchantId}` : sql``}
     ORDER BY host, completed_at DESC
     LIMIT ${opts.limit ?? 500}`;
+}
+
+/** Screenshots stored, overall and per site (merchant scope when run inside withMerchant). */
+export async function storageSummary(sql: Sql | Tx) {
+  const [total] = await sql<{ images: number; bytes: number }[]>`
+    SELECT count(*)::int AS images, COALESCE(sum(bytes), 0)::bigint::float8 AS bytes FROM readiness.evidence WHERE kind = 'image'`;
+  const sites = await sql<{ host: string; images: number; bytes: number; runs: number }[]>`
+    SELECT r.host, count(*)::int AS images, sum(e.bytes)::bigint::float8 AS bytes, count(DISTINCT e.run_id)::int AS runs
+    FROM readiness.evidence e JOIN readiness.runs r USING (run_id) WHERE e.kind = 'image'
+    GROUP BY r.host ORDER BY sum(e.bytes) DESC LIMIT 200`;
+  return { total: total ?? { images: 0, bytes: 0 }, sites };
+}
+
+/**
+ * Deletes screenshots: the stored bytes first (S3 object versions, for good), then the rows of those that went.
+ * Rows whose bytes could not be removed are kept, so nothing is orphaned and a retry can finish the job.
+ */
+export async function deleteImages(
+  sql: Sql,
+  storeFor: (storage: string) => EvidenceStore | null,
+  rows: Array<{ evidence_id: string; storage: string; storage_key: string | null; storage_version: string | null; bytes: number }>,
+) {
+  const failed = new Set<string>();
+  for (const storage of new Set(rows.map((r) => r.storage))) {
+    const group = rows.filter((r) => r.storage === storage);
+    const store = storeFor(storage);
+    if (!store) { group.forEach((r) => failed.add(r.evidence_id)); continue; }
+    const bad = await store.remove({ sql, items: group.map((r) => ({ evidenceId: r.evidence_id, storageKey: r.storage_key, version: r.storage_version })) });
+    bad.forEach((id) => failed.add(id));
+  }
+  const gone = rows.filter((r) => !failed.has(r.evidence_id));
+  for (let i = 0; i < gone.length; i += 1000) {
+    await sql`DELETE FROM readiness.evidence WHERE evidence_id IN ${sql(gone.slice(i, i + 1000).map((r) => r.evidence_id))}`;
+  }
+  return { deleted: gone.length, bytes_freed: gone.reduce((n, r) => n + Number(r.bytes), 0), failed: failed.size };
 }

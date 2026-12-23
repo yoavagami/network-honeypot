@@ -14,7 +14,7 @@ export interface RunnerClient {
   fetch?: typeof fetch;
 }
 
-export interface EvidencePolicy { enabled: boolean; resolution: string; max_width: number; quality: number; failures_only: boolean; max_bytes: number; max_images: number }
+export interface EvidencePolicy { storage?: string; enabled: boolean; resolution: string; max_width: number; quality: number; failures_only: boolean; max_bytes: number; max_images: number }
 
 async function call<T>(c: RunnerClient, method: string, p: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const f = c.fetch ?? fetch;
@@ -82,7 +82,7 @@ export async function pushResult(c: RunnerClient, input: unknown, opts: PushOpti
   });
   const runId = opened.run_id;
   const policy = opened.evidence;
-  log(`run ${runId} opened for ${result.site} (${opened.merchant_visible ? "visible to the merchant" : "admin only"}); evidence: ${policy.enabled ? `${policy.resolution}, ≤${policy.max_width}px${policy.failures_only ? ", failures only" : ""}` : "off"}`);
+  log(`run ${runId} opened for ${result.site} (${opened.merchant_visible ? "visible to the merchant" : "admin only"}); evidence: ${policy.enabled ? `${policy.resolution}, ≤${policy.max_width}px${policy.failures_only ? ", failures only" : ""}` : policy.storage === "none" ? "screenshots off (no S3 bucket on the server)" : "screenshots off"}`);
 
   try {
     const referenced = new Set([...result.findings.flatMap((f) => f.evidence), ...result.journeys.flatMap((j) => j.evidence)]);

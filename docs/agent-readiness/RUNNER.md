@@ -8,7 +8,7 @@ the decisions behind it are in `product-discovery.md` (§0); this page covers wh
 | Part | Where | What it does |
 |---|---|---|
 | Rubric and scoring | `packages/readiness-core` | ScanResult v1 schema, rubric 0.2, `scoreScan`, evidence limits. Pure TypeScript, no uHoney imports. |
-| Server module | `packages/readiness-server` | Runner protocol, admin and merchant routes, evidence store (Postgres or S3). Talks to uHoney only through `ReadinessAdapter`. |
+| Server module | `packages/readiness-server` | Runner protocol, admin and merchant routes, screenshot store (S3) and deletion. Talks to uHoney only through `ReadinessAdapter`. |
 | Data | `packages/merchant-db/migrations/0011_readiness.sql` | Its own `readiness` schema and `readiness_rw` role, row-level security for merchants. |
 | Host | `apps/merchant-api/src/readiness.ts` | The adapter: tenancy, merchant sessions, verified domains. |
 | Admin proxy | `apps/admin-api/src/routes/readiness.ts` | `/api/readiness/*` → merchant-api `/internal/readiness/*`, audited. |
@@ -80,22 +80,44 @@ Plus "Capture screenshots" on/off and "Only for failed checks and blocked journe
 on every upload (it reads the image header), at most 80 images per run. Text evidence is always accepted (200 KB each).
 A run keeps the setting it was opened with.
 
-## Evidence storage: Postgres now, S3 when allowed
+## Screenshot storage: S3
 
-With `READINESS_EVIDENCE_BUCKET` unset, evidence is stored in `readiness.evidence_blobs`. That is fine for the beta
-(about 80 × 350 KB at most per run). To use S3, set `READINESS_EVIDENCE_BUCKET` (and optionally
-`READINESS_EVIDENCE_PREFIX`, default `readiness-evidence`) for merchant-api, and give the server's instance role:
+Screenshots are stored in S3 only, never in the database. merchant-api uses `READINESS_EVIDENCE_BUCKET`, or
+`DATASET_BUCKET` (the training-data bucket) when that is empty, under `READINESS_EVIDENCE_PREFIX`
+(default `readiness-evidence`). Objects are written with SSE-S3 (AES256) as `<prefix>/unassigned/<evidence_id>`.
+Text evidence (DOM snippets, 200 KB at most each) stays in Postgres.
 
-```json
-{
-  "Effect": "Allow",
-  "Action": ["s3:PutObject", "s3:GetObject"],
-  "Resource": "arn:aws:s3:::<bucket>/readiness-evidence/*"
-}
+With no bucket configured, runners are told screenshots are off, image uploads are refused, and the settings page
+says so. Text evidence still works.
+
+The server's instance role needs one more inline policy, for the prefix only:
+
+```
+infrastructure/aws/readiness-evidence-iam.sh --print   # show it
+infrastructure/aws/readiness-evidence-iam.sh           # add it to uhoney-dataset-export
 ```
 
-Today the role (`uhoney-dataset-export`) can write only `datasets/` in the training-data bucket, so this needs an
-IAM change first. Objects are written with SSE-S3 (AES256), under `<prefix>/<merchant_id or unassigned>/<evidence_id>`.
+It allows `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:DeleteObjectVersion` on
+`<bucket>/readiness-evidence/*`, and nothing under `datasets/` or `models/`.
+
+**Versioning.** The training-data bucket is versioned, so a plain delete would only hide an object and keep paying
+for it. The server records each upload's `VersionId` and deletes that exact version, which frees the space.
+
+## Deleting screenshots (to save space)
+
+Deleting removes the screenshots from S3 for good. The findings, journeys and scores stay; the report then shows
+fewer pictures.
+
+| Where | Who | What |
+|---|---|---|
+| A run's report → Screenshots | Admin; merchant owner or developer | Delete selected, or all of that run |
+| Admin → Agent readiness → Settings → Screenshot storage | Admin | See size per site; delete all of one site |
+| Same panel → Delete every screenshot | Superadmin only | Everything, every site and merchant; type `DELETE ALL SCREENSHOTS` to confirm |
+| Merchant portal → Agent readiness → Screenshots | Owner or developer | Delete all of their own |
+
+Merchants can only ever reach their own screenshots (row-level security picks the rows first). Every deletion is
+written to `readiness.audit`, and admin deletions to the admin audit log as well. If S3 refuses some objects, their
+rows are kept and the dashboard says how many failed, so deleting again finishes the job.
 
 ## Plans
 
@@ -108,8 +130,8 @@ a data change plus billing, not a rewrite. A merchant can be moved to another pl
 
 | Who | Sees | Can do |
 |---|---|---|
-| Admin | All runs, all evidence, requests, settings | Queue scans |
-| Superadmin | Same | Change the evidence setting, create and revoke runner tokens |
-| Merchant (owner, developer) | Runs on their verified domains only (row-level security) | Request scans of their verified domains, within the plan |
+| Admin | All runs, all evidence, requests, settings | Queue scans, delete screenshots per run or site |
+| Superadmin | Same | Change the evidence setting, runner tokens, delete every screenshot |
+| Merchant (owner, developer) | Runs on their verified domains only (row-level security) | Request scans of their verified domains within the plan, delete their screenshots |
 | Merchant analyst | Same reports | Read only |
 | Runner token | Nothing to read except the queue | Open runs, upload evidence, submit results |

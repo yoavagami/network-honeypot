@@ -4,6 +4,7 @@ import { createTestDatabase, testPgUrl, type TestDatabase } from "@honeypot/merc
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { NetworkLookup } from "../src/sensing.js";
+import { memoryS3, s3EvidenceStore } from "@honeypot/readiness-server";
 
 const INTERNAL = "i".repeat(40);
 
@@ -40,6 +41,7 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
   const A: any = { host: "shop-a.test" };
   const B: any = { host: "shop-b.test" };
   let runnerToken = "";
+  const s3 = memoryS3();
 
   const internal = (method: string, url: string, payload?: object) =>
     app.inject({ method: method as any, url, payload, headers: { "x-internal-token": INTERNAL, "x-admin-user": "tester" } });
@@ -66,7 +68,7 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
       MERCHANT_TOKEN_SECRET: "t".repeat(40), MERCHANT_ENCRYPTION_KEY: "e".repeat(64), IP_HASH_SECRET: "h".repeat(32),
       MERCHANT_INTERNAL_TOKEN: INTERNAL, MERCHANT_COOKIE_SECURE: "false", MERCHANT_DASHBOARD_URL: "https://app.example.test",
     });
-    app = await buildApp({ config, app: db.app, admin: db.admin, network: new NetworkLookup(null) }, { logger: process.env.READINESS_TEST_LOG ? { level: "error" } : false });
+    app = await buildApp({ config, app: db.app, admin: db.admin, network: new NetworkLookup(null), readinessImages: s3EvidenceStore(s3, "test-bucket", "readiness-evidence") }, { logger: process.env.READINESS_TEST_LOG ? { level: "error" } : false });
     await onboard(A, "alpha");
     await onboard(B, "bravo");
   }, 60_000);
@@ -174,9 +176,79 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     expect(reqs.find((x: any) => x.request_id === r.json().request.request_id)).toMatchObject({ status: "done", run_id: open.run_id });
   });
 
+  it("screenshots go to S3 (with their version), text to Postgres", async () => {
+    const [img] = await db.admin<any[]>`SELECT storage, storage_key, storage_version FROM readiness.evidence WHERE evidence_id = ${A.evidence}`;
+    expect(img).toMatchObject({ storage: "s3", storage_key: expect.stringMatching(/^readiness-evidence\/unassigned\/ev_/), storage_version: expect.stringMatching(/^v\d+$/) });
+    expect(s3.objects.has(img.storage_key)).toBe(true);
+    const [txt] = await db.admin<any[]>`SELECT storage FROM readiness.evidence WHERE run_id = ${A.run} AND kind = 'text'`;
+    expect(txt.storage).toBe("pg");
+    const storage = (await internal("GET", "/internal/readiness/storage")).json();
+    expect(storage).toMatchObject({ store: "s3", total: { images: 1 } });
+    expect((await dash(A, "GET", "/m/api/readiness/overview")).json().storage).toMatchObject({ images: 1 });
+    expect((await dash(B, "GET", "/m/api/readiness/overview")).json().storage).toMatchObject({ images: 0 });
+  });
+
+  it("merchants delete their own screenshots only; analysts can't; failed deletes are kept for a retry", async () => {
+    const open = (await runner("POST", "runs", { site: A.host })).json();
+    const ids: string[] = [];
+    for (const k of ["s1", "s2", "s3"]) ids.push((await runner("PUT", `runs/${open.run_id}/evidence/${k}`, png(800, 600), { "content-type": "image/png" })).json().evidence_id);
+    await runner("PUT", `runs/${open.run_id}/result`, result(A.host, { journeys: [], findings: [{ check_id: "C.x", category: "C", severity: "major", result: "fail", evidence: ["s1", "s2", "s3"] }] }));
+
+    // B's session can't touch A's screenshots: row-level security finds nothing.
+    expect((await dash(B, "POST", "/m/api/readiness/evidence/delete", { evidence_ids: ids })).json()).toMatchObject({ deleted: 0 });
+    expect((await dash(A, "POST", "/m/api/readiness/evidence/delete", { evidence_ids: ids, run_id: open.run_id })).statusCode).toBe(400);
+
+    const one = await dash(A, "POST", "/m/api/readiness/evidence/delete", { evidence_ids: [ids[0]] });
+    expect(one.json()).toMatchObject({ deleted: 1, failed: 0 });
+    expect((await dash(A, "GET", `/m/api/readiness/evidence/${ids[0]}`)).statusCode).toBe(404);
+
+    // S3 refuses one: its row stays, so nothing is orphaned and a retry can finish.
+    const [row] = await db.admin<any[]>`SELECT storage_key FROM readiness.evidence WHERE evidence_id = ${ids[1]}`;
+    s3.failKeys.add(row.storage_key);
+    expect((await dash(A, "POST", "/m/api/readiness/evidence/delete", { run_id: open.run_id })).json()).toMatchObject({ deleted: 1, failed: 1 });
+    s3.failKeys.clear();
+    expect((await dash(A, "POST", "/m/api/readiness/evidence/delete", { all: true })).json()).toMatchObject({ failed: 0 });
+    expect((await dash(A, "GET", "/m/api/readiness/overview")).json().storage.images).toBe(0);
+    expect([...s3.objects.keys()]).toEqual([]);
+    const [audit] = await db.admin<any[]>`SELECT actor, action FROM readiness.audit WHERE action = 'evidence.deleted_all' ORDER BY created_at DESC LIMIT 1`;
+    expect(audit).toMatchObject({ actor: "user:owner@alpha.test" });
+  });
+
+  it("admins delete by site; deleting everything needs the confirmation phrase", async () => {
+    const big = (await runner("POST", "runs", { site: "www.bigshop.example" })).json();
+    await runner("PUT", `runs/${big.run_id}/evidence/b1`, png(800, 600), { "content-type": "image/png" });
+    const a = (await runner("POST", "runs", { site: A.host })).json();
+    await runner("PUT", `runs/${a.run_id}/evidence/a1`, png(800, 600), { "content-type": "image/png" });
+    expect((await internal("POST", "/internal/readiness/evidence/delete", { host: "www.bigshop.example" })).json()).toMatchObject({ deleted: 1 });
+    expect((await internal("POST", "/internal/readiness/evidence/delete", { all: true })).statusCode).toBe(400);
+    expect((await internal("POST", "/internal/readiness/evidence/delete", { all: true, confirm: "DELETE ALL SCREENSHOTS" })).json()).toMatchObject({ deleted: 1 });
+    expect(s3.objects.size).toBe(0);
+    expect((await internal("GET", "/internal/readiness/storage")).json().total.images).toBe(0);
+  });
+
   it("a revoked runner token stops working", async () => {
     const id = (await internal("GET", "/internal/readiness/runner-tokens")).json().tokens[0].token_id;
     expect((await internal("POST", `/internal/readiness/runner-tokens/${id}/revoke`)).statusCode).toBe(200);
     expect((await runner("GET", "ping")).statusCode).toBe(401);
   });
+});
+
+describe.skipIf(!testPgUrl)("agent readiness without an S3 bucket", () => {
+  it("tells runners screenshots are off and refuses them; text evidence still works", async () => {
+    const db = await createTestDatabase();
+    const config = loadConfig({
+      MERCHANT_APP_DATABASE_URL: db.urls.app, MERCHANT_ADMIN_DATABASE_URL: db.urls.admin,
+      MERCHANT_TOKEN_SECRET: "t".repeat(40), MERCHANT_ENCRYPTION_KEY: "e".repeat(64), IP_HASH_SECRET: "h".repeat(32),
+      MERCHANT_INTERNAL_TOKEN: INTERNAL, MERCHANT_COOKIE_SECURE: "false", MERCHANT_DASHBOARD_URL: "https://app.example.test",
+    });
+    const app = await buildApp({ config, app: db.app, admin: db.admin, network: new NetworkLookup(null) }, { logger: false });
+    try {
+      const token = (await app.inject({ method: "POST", url: "/internal/readiness/runner-tokens", payload: { name: "t" }, headers: { "x-internal-token": INTERNAL, "x-admin-user": "t" } })).json().value;
+      const h = { authorization: `Bearer ${token}` };
+      expect((await app.inject({ method: "GET", url: "/internal/readiness/runner/ping", headers: h })).json().evidence).toMatchObject({ enabled: false, storage: "none" });
+      const run = (await app.inject({ method: "POST", url: "/internal/readiness/runner/runs", payload: { site: "x.example" }, headers: h })).json();
+      expect((await app.inject({ method: "PUT", url: `/internal/readiness/runner/runs/${run.run_id}/evidence/s`, payload: png(800, 600), headers: { ...h, "content-type": "image/png" } })).statusCode).toBe(403);
+      expect((await app.inject({ method: "PUT", url: `/internal/readiness/runner/runs/${run.run_id}/evidence/t`, payload: "dom", headers: { ...h, "content-type": "text/plain" } })).statusCode).toBe(201);
+    } finally { await app.close(); await db.drop(); }
+  }, 60_000);
 });

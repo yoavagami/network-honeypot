@@ -65,6 +65,23 @@ export function registerReadinessRoutes(app: FastifyInstance) {
     if (!EVIDENCE_ID.test(param(request))) return notFound(reply);
     return forward(request, reply, "GET", `evidence/${param(request)}`, { binary: true });
   });
+  // Screenshot storage and deletion (cost). Any admin deletes selected / per run / per site; only a superadmin deletes all.
+  app.get("/api/readiness/storage", async (request, reply) => forward(request, reply, "GET", "storage"));
+  app.post("/api/readiness/evidence/delete", async (request, reply) => {
+    const b = (request.body ?? {}) as Record<string, unknown>;
+    const ids = Array.isArray(b.evidence_ids) ? b.evidence_ids.filter((x): x is string => typeof x === "string" && EVIDENCE_ID.test(x)).slice(0, 1000) : undefined;
+    const body = b.all === true
+      ? { all: true, confirm: typeof b.confirm === "string" ? b.confirm.slice(0, 60) : "" }
+      : ids?.length ? { evidence_ids: ids }
+        : typeof b.run_id === "string" && RUN_ID.test(b.run_id) ? { run_id: b.run_id }
+          : typeof b.host === "string" ? { host: b.host.slice(0, 253) } : null;
+    if (!body) return reply.status(400).send({ error: { code: "invalid_request", message: "Say which screenshots to delete: evidence_ids, run_id, host, or all." } });
+    if ("all" in body && superadminOnly(request, reply, "every screenshot at once")) return;
+    const scope = "all" in body ? "all" : "evidence_ids" in body ? `${ids!.length} selected` : "run_id" in body ? `run ${body.run_id}` : `host ${body.host}`;
+    await log(request, "all" in body ? "readiness_evidence_delete_all" : "readiness_evidence_delete", null, { scope });
+    return forward(request, reply, "POST", "evidence/delete", { body });
+  });
+
   app.get("/api/readiness/agents", async (request, reply) => forward(request, reply, "GET", "agents"));
 
   app.get("/api/readiness/settings", async (request, reply) => forward(request, reply, "GET", "settings"));

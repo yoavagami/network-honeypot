@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
-import { readinessAdmin, type Agent, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
-import { LevelBadge, RunReport, RunStatus, ScoreNumber, fmtDate } from "./components.js";
+import { DELETE_ALL_PHRASE, readinessAdmin, type Agent, type StorageSummary, type EvidenceSettings, type Plan, type ResolutionInfo, type RunDetail, type RunRow, type RunnerToken, type ScanRequest } from "./api.js";
+import { ConfirmButton, LevelBadge, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Admin → Agent detection → Agent readiness (docs/agent-readiness/product-discovery.md §0). */
 
@@ -104,7 +104,12 @@ export function ReadinessRunsPage() {
 
 export function ReadinessRunPage() {
   const { id = "" } = useParams();
-  const [data, error] = useLoad<RunDetail>(() => readinessAdmin.run(id), [id]);
+  const [data, error, reload] = useLoad<RunDetail>(() => readinessAdmin.run(id), [id]);
+  const onDeleteImages = async (scope: { evidence_ids: string[] } | "run") => {
+    const r = await readinessAdmin.deleteEvidence(scope === "run" ? { run_id: id } : scope);
+    reload();
+    return r;
+  };
   return (
     <div>
       <div className="toolbar">
@@ -113,7 +118,7 @@ export function ReadinessRunPage() {
       </div>
       <Tabs />
       {error && <div className="banner error">{error}</div>}
-      {data && <RunReport detail={data} evidenceUrl={readinessAdmin.evidenceUrl} admin />}
+      {data && <RunReport detail={data} evidenceUrl={readinessAdmin.evidenceUrl} admin onDeleteImages={onDeleteImages} />}
     </div>
   );
 }
@@ -213,6 +218,58 @@ function EvidenceSettingsPanel({ superadmin }: { superadmin: boolean }) {
   );
 }
 
+/** Screenshot storage: what it costs per site, and deletion. "Delete all" is superadmin only (cost reduction). */
+function StoragePanel({ superadmin }: { superadmin: boolean }) {
+  const [data, error, reload] = useLoad<StorageSummary>(() => readinessAdmin.storage());
+  const [msg, setMsg] = useState<string | null>(null);
+  const [phrase, setPhrase] = useState("");
+  const run = async (scope: Parameters<typeof readinessAdmin.deleteEvidence>[0]) => {
+    setMsg(null);
+    try { setMsg(deletedMessage(await readinessAdmin.deleteEvidence(scope))); setPhrase(""); reload(); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <div className="panel">
+      <h2>Screenshot storage</h2>
+      {error && <div className="banner error">{error}</div>}
+      {data && data.store === "none" && (
+        <div className="banner warn">No S3 bucket is configured, so runners are told screenshots are off. Set READINESS_EVIDENCE_BUCKET (or DATASET_BUCKET) for merchant-api.</div>
+      )}
+      {data && (
+        <p className="small" style={{ marginTop: 0 }}>
+          {data.total.images} screenshots · {fmtBytes(data.total.bytes)}{data.store === "s3" ? " in S3" : ""}. Deleting removes them from storage for good; the findings stay.
+        </p>
+      )}
+      {msg && <p className="small">{msg}</p>}
+      {data && data.sites.length > 0 && (
+        <table>
+          <thead><tr><th>Site</th><th>Screenshots</th><th>Size</th><th>Runs</th><th /></tr></thead>
+          <tbody>
+            {data.sites.map((s) => (
+              <tr key={s.host}>
+                <td>{s.host}</td><td>{s.images}</td><td>{fmtBytes(s.bytes)}</td><td>{s.runs}</td>
+                <td><ConfirmButton label="Delete" confirmLabel={`Delete all ${s.images} screenshots of ${s.host}?`} onConfirm={() => run({ host: s.host })} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {superadmin && data && data.total.images > 0 && (
+        <div style={{ marginTop: "1rem", paddingTop: ".75rem", borderTop: "1px solid var(--border)" }}>
+          <strong>Delete every screenshot</strong>
+          <p className="small muted" style={{ margin: ".25rem 0 .5rem" }}>
+            For cost reduction: removes all {data.total.images} screenshots ({fmtBytes(data.total.bytes)}) of every site and merchant, for good. Type <code>{DELETE_ALL_PHRASE}</code> to confirm.
+          </p>
+          <div style={{ display: "flex", gap: ".5rem" }}>
+            <input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder={DELETE_ALL_PHRASE} style={{ flex: 1 }} />
+            <button type="button" disabled={phrase !== DELETE_ALL_PHRASE} onClick={() => run({ all: true, confirm: phrase })}>Delete all screenshots</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RunnerTokensPanel() {
   const [data, error, reload] = useLoad(() => readinessAdmin.tokens());
   const [name, setName] = useState("");
@@ -290,6 +347,7 @@ export function ReadinessSettingsPage() {
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>Agent readiness · settings</h1></div>
       <Tabs />
       <EvidenceSettingsPanel superadmin={superadmin} />
+      <StoragePanel superadmin={superadmin} />
       {superadmin && <RunnerTokensPanel />}
       <AgentsPanel />
     </div>

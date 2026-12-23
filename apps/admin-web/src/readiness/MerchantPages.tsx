@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMerchant } from "../pages/MerchantPortal.js";
 import { readinessMerchant, type MerchantOverview, type RunDetail } from "./api.js";
-import { LevelBadge, RunReport, RunStatus, ScoreNumber, fmtDate } from "./components.js";
+import { ConfirmButton, LevelBadge, RunReport, RunStatus, ScoreNumber, deletedMessage, fmtBytes, fmtDate } from "./components.js";
 
 /** Merchant portal → Agent readiness: scans of the merchant's own verified domains. */
 
@@ -69,6 +69,25 @@ export function MerchantReadinessPage() {
           {msg && <p className="small">{msg}</p>}
         </form>
       )}
+      {data && data.storage.images > 0 && (
+        <div className="panel">
+          <h2>Screenshots</h2>
+          <p className="small" style={{ marginTop: 0 }}>
+            {data.storage.images} screenshots from our scans · {fmtBytes(data.storage.bytes)}. Open a report to delete some, or delete them all here.
+            The findings stay either way.
+          </p>
+          {canRequest && (
+            <ConfirmButton
+              label="Delete all screenshots"
+              confirmLabel={`Delete all ${data.storage.images} screenshots for good?`}
+              onConfirm={async () => {
+                try { setMsg(deletedMessage(await readinessMerchant.deleteEvidence({ all: true }))); load(); }
+                catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+              }}
+            />
+          )}
+        </div>
+      )}
       {data && data.requests.length > 0 && (
         <div className="panel">
           <h2>Requests</h2>
@@ -88,14 +107,21 @@ export function MerchantReadinessPage() {
 
 export function MerchantReadinessRunPage() {
   const { id = "" } = useParams();
+  const { me } = useMerchant();
   const [data, setData] = useState<RunDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { readinessMerchant.run(id).then(setData).catch((e) => setError(e.message)); }, [id]);
+  const load = () => readinessMerchant.run(id).then(setData).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [id]);
+  const onDeleteImages = me?.user.role === "analyst" ? undefined : async (scope: { evidence_ids: string[] } | "run") => {
+    const r = await readinessMerchant.deleteEvidence(scope === "run" ? { run_id: id } : scope);
+    load();
+    return r;
+  };
   return (
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>{data?.run.host ?? "Report"}</h1><Link className="small" to="/m/readiness">All sites</Link></div>
       {error && <div className="banner error">{error}</div>}
-      {data && <RunReport detail={data} evidenceUrl={readinessMerchant.evidenceUrl} />}
+      {data && <RunReport detail={data} evidenceUrl={readinessMerchant.evidenceUrl} onDeleteImages={onDeleteImages} />}
     </div>
   );
 }

@@ -34,6 +34,13 @@ export interface Plan { plan_id: string; name: string; limits: Record<string, un
 export interface RunnerToken { token_id: string; name: string; display: string; created_by: string; created_at: string; last_used_at: string | null; revoked_at: string | null }
 export interface ScanRequest { request_id: string; host: string; merchant_id?: string | null; agent_id: string; depth: string; note?: string | null; requested_by?: string; status: string; run_id: string | null; created_at: string }
 
+export interface StorageTotals { images: number; bytes: number }
+export interface StorageSummary { total: StorageTotals; sites: Array<{ host: string; images: number; bytes: number; runs: number }>; store: string }
+export interface DeleteResult { deleted: number; bytes_freed: number; failed: number }
+export type DeleteScope = { evidence_ids: string[] } | { run_id: string } | { host: string } | { all: true; confirm?: string };
+/** Must match DELETE_ALL_PHRASE in packages/readiness-server. */
+export const DELETE_ALL_PHRASE = "DELETE ALL SCREENSHOTS";
+
 const json = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 const q = (p: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(p).filter((e): e is [string, string] => Boolean(e[1])));
@@ -48,6 +55,8 @@ export const readinessAdmin = {
   settings: () => request<{ settings: EvidenceSettings; resolutions: Record<string, ResolutionInfo>; store: string }>("/api/readiness/settings"),
   saveSettings: (s: Pick<EvidenceSettings, "enabled" | "resolution" | "failures_only">) => request<{ settings: EvidenceSettings; resolutions: Record<string, ResolutionInfo>; store: string }>("/api/readiness/settings", json(s)),
   agents: () => request<{ agents: Agent[]; plans: Plan[] }>("/api/readiness/agents"),
+  storage: () => request<StorageSummary>("/api/readiness/storage"),
+  deleteEvidence: (scope: DeleteScope) => request<DeleteResult>("/api/readiness/evidence/delete", json(scope)),
   tokens: () => request<{ tokens: RunnerToken[] }>("/api/readiness/runner-tokens"),
   createToken: (name: string) => request<{ token: RunnerToken; value: string }>("/api/readiness/runner-tokens", json({ name })),
   revokeToken: (id: string) => request<{ ok: true }>(`/api/readiness/runner-tokens/${id}/revoke`, json({})),
@@ -61,6 +70,7 @@ export interface MerchantOverview {
   sites: RunRow[];
   requests: ScanRequest[];
   plan: { plan_id: string; name: string; limits: Record<string, unknown>; used_this_month: number } | null;
+  storage: StorageTotals;
 }
 
 export const readinessMerchant = {
@@ -69,4 +79,5 @@ export const readinessMerchant = {
   run: (id: string) => mreq<RunDetail>(`/m/api/readiness/runs/${id}`),
   evidenceUrl: (id: string) => `${MBASE}/m/api/readiness/evidence/${id}`,
   request: (host: string, note?: string) => mreq<{ request: ScanRequest }>("/m/api/readiness/requests", json({ host, note })),
+  deleteEvidence: (scope: Exclude<DeleteScope, { host: string }>) => mreq<DeleteResult>("/m/api/readiness/evidence/delete", json(scope)),
 };

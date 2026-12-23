@@ -5,16 +5,17 @@ import {
   type ImageType,
 } from "@honeypot/readiness-core";
 import type { ReadinessAdapter, Tx } from "./adapter.js";
-import type { EvidenceStore } from "./evidenceStore.js";
+import { pgEvidenceStore, type EvidenceStore } from "./evidenceStore.js";
 import {
-  EVIDENCE_ID_RE, RUN_ID_RE, RUN_LIST_COLUMNS, audit, latestPerHost, newRunnerToken, randomId, readSettings, runDetail, saveResult, sha256,
+  EVIDENCE_ID_RE, RUN_ID_RE, RUN_LIST_COLUMNS, audit, deleteImages, storageSummary, latestPerHost, newRunnerToken, randomId, readSettings, runDetail, saveResult, sha256,
 } from "./store.js";
 
 export const RUNNER_PREFIX = "/internal/readiness/runner/";
 
 export interface ReadinessDeps {
   adapter: ReadinessAdapter;
-  evidence: EvidenceStore;
+  /** Screenshot storage (S3). null: no bucket configured, so screenshots are refused and reported as off. */
+  images: EvidenceStore | null;
 }
 
 const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
@@ -31,6 +32,17 @@ const openRunInput = z.object({
   request_id: z.string().uuid().nullish(),
 });
 const settingsInput = z.object({ enabled: z.boolean(), resolution: z.enum(["low", "standard", "high"]), failures_only: z.boolean() });
+export const DELETE_ALL_PHRASE = "DELETE ALL SCREENSHOTS";
+const deleteInput = z
+  .object({
+    evidence_ids: z.array(z.string().regex(/^ev_[A-Za-z0-9]{20}$/)).min(1).max(1000).optional(),
+    run_id: z.string().regex(/^rr_[A-Za-z0-9]{20}$/).optional(),
+    host: z.string().trim().toLowerCase().regex(HOST_RE).optional(),
+    all: z.literal(true).optional(),
+    confirm: z.string().max(60).optional(),
+  })
+  .refine((d) => [d.evidence_ids, d.run_id, d.host, d.all].filter((x) => x !== undefined).length === 1, "Give exactly one of evidence_ids, run_id, host, all.");
+
 const requestInput = z.object({
   host: z.string().trim().toLowerCase().regex(HOST_RE),
   agent_id: z.string().regex(/^[a-z0-9-]{1,40}$/).default("claude-in-chrome"),
@@ -47,6 +59,13 @@ const requestInput = z.object({
 export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   const { adapter } = deps;
   const sql = adapter.adminSql;
+  const textStore = pgEvidenceStore;
+  const storeFor = (storage: string) => (storage === "s3" ? deps.images : storage === "pg" ? textStore : null);
+  /** The admin setting, switched off when there is nowhere to put screenshots. */
+  const currentPolicy = async () => {
+    const p = runnerEvidencePolicy(await readSettings(sql));
+    return { ...p, enabled: p.enabled && deps.images !== null, storage: deps.images ? deps.images.kind : "none" };
+  };
 
   for (const type of IMAGE_TYPES) {
     if (!app.hasContentTypeParser(type)) app.addContentTypeParser(type, { parseAs: "buffer" }, (_req, body, done) => done(null, body));
@@ -75,9 +94,8 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   };
 
   app.get(`${RUNNER_PREFIX}ping`, async (request, reply) => {
-    const settings = await readSettings(sql);
     const agents = await sql`SELECT agent_id, name, status, execution FROM readiness.agents ORDER BY agent_id`;
-    return reply.send({ ok: true, token: runnerToken(request).name, evidence: runnerEvidencePolicy(settings), agents });
+    return reply.send({ ok: true, token: runnerToken(request).name, evidence: await currentPolicy(), agents });
   });
 
   app.get(`${RUNNER_PREFIX}requests`, async (_request, reply) => {
@@ -93,7 +111,7 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
     const [agent] = await sql<{ status: string }[]>`SELECT status FROM readiness.agents WHERE agent_id = ${i.agent_id}`;
     if (!agent) return bad(reply, `Unknown agent ${i.agent_id}.`);
     if (agent.status !== "active") return bad(reply, `Agent ${i.agent_id} is ${agent.status}.`);
-    const policy = runnerEvidencePolicy(await readSettings(sql));
+    const policy = await currentPolicy();
     const merchantId = await adapter.resolveMerchantForHost(i.site);
     const runId = randomId("rr_");
     await sql.begin(async (tx) => {
@@ -118,7 +136,7 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
     let data: Buffer;
     let size: { width: number; height: number } | null = null;
     if ((IMAGE_TYPES as readonly string[]).includes(contentType)) {
-      if (!policy.enabled) return reply.status(403).send({ error: { code: "evidence_disabled", message: "Image evidence is switched off in Admin → Readiness → Settings." } });
+      if (!policy.enabled || !deps.images) return reply.status(403).send({ error: { code: "evidence_disabled", message: "Image evidence is switched off in Admin → Readiness → Settings." } });
       if (!Buffer.isBuffer(body)) return bad(reply, "Send the image bytes as the request body.");
       data = body;
       const info = imageSize(data);
@@ -141,9 +159,12 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
     const evidenceId = randomId("ev_");
     try {
       await sql.begin(async (tx) => {
-        const storageKey = await deps.evidence.put({ tx, evidenceId, merchantId: null, key, data, contentType });
-        await tx`INSERT INTO readiness.evidence (evidence_id, run_id, key, kind, content_type, bytes, width, height, storage, storage_key)
-                 VALUES (${evidenceId}, ${id}, ${key}, ${kind}, ${contentType}, ${data.length}, ${size?.width ?? null}, ${size?.height ?? null}, ${deps.evidence.kind}, ${storageKey})`;
+        const store = kind === "image" ? deps.images! : textStore;
+        // Row first (the blob row references it; the S3 object is written last, so a failed insert leaves nothing behind).
+        await tx`INSERT INTO readiness.evidence (evidence_id, run_id, key, kind, content_type, bytes, width, height, storage)
+                 VALUES (${evidenceId}, ${id}, ${key}, ${kind}, ${contentType}, ${data.length}, ${size?.width ?? null}, ${size?.height ?? null}, ${store.kind})`;
+        const stored = await store.put({ tx, evidenceId, merchantId: null, key, data, contentType });
+        await tx`UPDATE readiness.evidence SET storage_key = ${stored.storageKey}, storage_version = ${stored.version} WHERE evidence_id = ${evidenceId}`;
       });
     } catch (e: any) {
       if (e?.code === "23505") return conflict(reply, `Evidence ${key} was already uploaded for this run.`);
@@ -213,7 +234,9 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   });
 
   const sendEvidence = async (reply: FastifyReply, row: any, fetchSql: any) => {
-    const data = await deps.evidence.get({ sql: fetchSql, evidenceId: row.evidence_id, storageKey: row.storage_key });
+    const store = storeFor(row.storage);
+    if (!store) return notFound(reply);
+    const data = await store.get({ sql: fetchSql, evidenceId: row.evidence_id, storageKey: row.storage_key });
     if (!data) return notFound(reply);
     return reply
       .header("Cache-Control", "private, max-age=300")
@@ -223,13 +246,13 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   };
   app.get<{ Params: { id: string } }>(`${A}/evidence/:id`, async (request, reply) => {
     if (!EVIDENCE_ID_RE.test(request.params.id)) return notFound(reply);
-    const [row] = await sql`SELECT evidence_id, kind, content_type, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
+    const [row] = await sql`SELECT evidence_id, kind, content_type, storage, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
     return row ? sendEvidence(reply, row, sql) : notFound(reply);
   });
 
   app.get(`${A}/settings`, async (_request, reply) => {
     const s = await readSettings(sql);
-    return reply.send({ settings: s, resolutions: RESOLUTIONS, store: deps.evidence.kind });
+    return reply.send({ settings: s, resolutions: RESOLUTIONS, store: deps.images ? deps.images.kind : "none" });
   });
   app.post(`${A}/settings`, async (request, reply) => {
     const p = settingsInput.safeParse(request.body ?? {});
@@ -240,7 +263,24 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
                updated_at = now(), updated_by = ${adapter.adminName(request)} WHERE id`;
       await audit(tx, adminActor(request), "settings.evidence", null, s);
     });
-    return reply.send({ settings: await readSettings(sql), resolutions: RESOLUTIONS, store: deps.evidence.kind });
+    return reply.send({ settings: await readSettings(sql), resolutions: RESOLUTIONS, store: deps.images ? deps.images.kind : "none" });
+  });
+
+  // Screenshot storage: totals, and deletion to save space. Deleting removes the S3 object version for good.
+  app.get(`${A}/storage`, async (_request, reply) => reply.send({ ...(await storageSummary(sql)), store: deps.images ? deps.images.kind : "none" }));
+
+  app.post(`${A}/evidence/delete`, async (request, reply) => {
+    const p = deleteInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Say which screenshots to delete: evidence_ids, run_id, host, or all.", p.error.flatten());
+    const d = p.data;
+    if (d.all && d.confirm !== DELETE_ALL_PHRASE) return bad(reply, `To delete every screenshot, send confirm: "${DELETE_ALL_PHRASE}".`);
+    const rows = await sql<any[]>`
+      SELECT evidence_id, run_id, merchant_id, storage, storage_key, storage_version, bytes FROM readiness.evidence
+      WHERE kind = 'image'
+        ${d.all ? sql`` : d.evidence_ids ? sql`AND evidence_id IN ${sql(d.evidence_ids)}` : d.run_id ? sql`AND run_id = ${d.run_id}` : sql`AND run_id IN (SELECT run_id FROM readiness.runs WHERE host = ${d.host!})`}`;
+    const out = await deleteImages(sql, storeFor, rows);
+    await audit(sql, adminActor(request), d.all ? "evidence.deleted_all" : "evidence.deleted", null, { scope: d.all ? "all" : d.evidence_ids ? "selected" : d.run_id ? `run ${d.run_id}` : `host ${d.host}`, ...out });
+    return reply.send(out);
   });
 
   app.get(`${A}/agents`, async (_request, reply) => {
@@ -316,7 +356,8 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
       const used = usage?.used ?? 0;
       return { sites, requests, plan: plan ? { ...plan, limits: { ...plan.limits, ...(ent?.overrides ?? {}) }, used_this_month: used } : null };
     });
-    return reply.send({ verified_hosts: hosts, ...out });
+    const storage = await scoped(request, (tx) => storageSummary(tx));
+    return reply.send({ verified_hosts: hosts, ...out, storage: storage.total });
   });
 
   app.get(`${M}/runs`, async (request, reply) => {
@@ -336,9 +377,24 @@ export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
   app.get<{ Params: { id: string } }>(`${M}/evidence/:id`, async (request, reply) => {
     if (!EVIDENCE_ID_RE.test(request.params.id)) return notFound(reply);
     return scoped(request, async (tx) => {
-      const [row] = await tx`SELECT evidence_id, kind, content_type, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
+      const [row] = await tx`SELECT evidence_id, kind, content_type, storage, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
       return row ? sendEvidence(reply, row, tx) : notFound(reply);
     });
+  });
+
+  app.post(`${M}/evidence/delete`, async (request, reply) => {
+    const s = session(request)!;
+    if (s.role === "analyst") return reply.status(403).send({ error: { code: "forbidden", message: "Needs the developer role." } });
+    const p = deleteInput.safeParse(request.body ?? {});
+    if (!p.success || p.data.host) return bad(reply, "Say which screenshots to delete: evidence_ids, run_id, or all.");
+    const d = p.data;
+    // Row-level security picks the merchant's own screenshots; the bytes are then removed with the module's role.
+    const rows = await scoped(request, (tx) => tx<any[]>`
+      SELECT evidence_id, run_id, merchant_id, storage, storage_key, storage_version, bytes FROM readiness.evidence
+      WHERE kind = 'image' ${d.all ? tx`` : d.evidence_ids ? tx`AND evidence_id IN ${tx(d.evidence_ids)}` : tx`AND run_id = ${d.run_id!}`}`);
+    const out = await deleteImages(sql, storeFor, rows);
+    await audit(sql, `user:${s.email}`, d.all ? "evidence.deleted_all" : "evidence.deleted", s.merchantId, { scope: d.all ? "all" : d.evidence_ids ? "selected" : `run ${d.run_id}`, ...out });
+    return reply.send(out);
   });
 
   app.post(`${M}/requests`, async (request, reply) => {

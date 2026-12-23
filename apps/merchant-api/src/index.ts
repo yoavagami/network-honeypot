@@ -15,10 +15,10 @@ async function main() {
     app: createMerchantSql(config.appDatabaseUrl, 10),
     admin: createMerchantSql(config.adminDatabaseUrl, 4),
     network: NetworkLookup.fromEnv(),
-    // Agent Readiness evidence: S3 when a bucket is configured, else Postgres (readiness.evidence_blobs).
-    evidence: config.readiness?.evidenceBucket
+    // Agent Readiness screenshots live in S3 only; without a bucket they are refused (docs/agent-readiness/RUNNER.md).
+    readinessImages: config.readiness?.evidenceBucket
       ? s3EvidenceStore(await awsS3(config.readiness.region), config.readiness.evidenceBucket, config.readiness.evidencePrefix)
-      : undefined,
+      : null,
   };
   ensureRangesLoaded();
   // ML in shadow: inert unless ML_ENABLED=true (docs/ML.md).

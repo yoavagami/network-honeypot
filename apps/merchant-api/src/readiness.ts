@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { withMerchant } from "@honeypot/merchant-db";
-import { registerReadiness, pgEvidenceStore, hostTwins, type ReadinessAdapter, type EvidenceStore } from "@honeypot/readiness-server";
+import { registerReadiness, hostTwins, type ReadinessAdapter } from "@honeypot/readiness-server";
 import type { Deps } from "./context.js";
 
 /**
@@ -34,6 +34,6 @@ export function readinessAdapter(deps: Deps): ReadinessAdapter {
   };
 }
 
-export function registerReadinessModule(app: FastifyInstance, deps: Deps & { evidence?: EvidenceStore }) {
-  registerReadiness(app, { adapter: readinessAdapter(deps), evidence: deps.evidence ?? pgEvidenceStore });
+export function registerReadinessModule(app: FastifyInstance, deps: Deps) {
+  registerReadiness(app, { adapter: readinessAdapter(deps), images: deps.readinessImages ?? null });
 }

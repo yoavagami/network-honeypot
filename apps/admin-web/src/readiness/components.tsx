@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EvidenceRow, Finding, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
+import type { DeleteResult, EvidenceRow, Finding, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
 
 /** Shared readiness views: the admin and merchant pages show the same report, from different APIs. */
 
@@ -15,6 +15,70 @@ const OUTCOME_NAMES: Record<string, string> = {
 const SEVERITY_BADGE: Record<Severity, string> = { critical: "critical", major: "high", minor: "medium", info: "info" };
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, major: 1, minor: 2, info: 3 };
 const RESULT_ORDER: Record<string, number> = { fail: 0, partial: 1, not_tested: 2, pass: 3, not_applicable: 4 };
+
+export const fmtBytes = (n: number) =>
+  n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+export const deletedMessage = (r: DeleteResult) =>
+  `Deleted ${r.deleted} screenshot${r.deleted === 1 ? "" : "s"} (${fmtBytes(r.bytes_freed)} freed).${r.failed ? ` ${r.failed} could not be deleted; try again.` : ""}`;
+
+/** A button that asks once more inline ("Sure? Yes / No") before doing something that can't be undone. */
+export function ConfirmButton({ label, confirmLabel, onConfirm, disabled }: { label: string; confirmLabel?: string; onConfirm: () => void | Promise<void>; disabled?: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!asking) return <button type="button" className="small" disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
+  return (
+    <span className="small">
+      {confirmLabel ?? "Delete for good?"}{" "}
+      <button type="button" className="small" disabled={busy} onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); setAsking(false); } }}>Yes, delete</button>{" "}
+      <button type="button" className="small" disabled={busy} onClick={() => setAsking(false)}>No</button>
+    </span>
+  );
+}
+
+/** All screenshots of a run, with select-and-delete (to save storage). */
+export function ScreenshotsPanel({ evidence, url, onDelete }: {
+  evidence: EvidenceRow[]; url: (id: string) => string; onDelete?: (scope: { evidence_ids: string[] } | "run") => Promise<DeleteResult>;
+}) {
+  const images = evidence.filter((e) => e.kind === "image");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!images.length && !msg) return null;
+  const total = images.reduce((n, e) => n + e.bytes, 0);
+  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const run = async (scope: { evidence_ids: string[] } | "run") => {
+    setMsg(null);
+    try { setMsg(deletedMessage(await onDelete!(scope))); setSelected(new Set()); }
+    catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <div className="panel">
+      <div style={{ display: "flex", alignItems: "baseline", gap: ".75rem", flexWrap: "wrap" }}>
+        <h2 style={{ marginRight: "auto" }}>Screenshots</h2>
+        <span className="muted small">{images.length} · {fmtBytes(total)}</span>
+        {onDelete && images.length > 0 && (
+          <>
+            <ConfirmButton label={`Delete selected (${selected.size})`} disabled={!selected.size} onConfirm={() => run({ evidence_ids: [...selected] })} />
+            <ConfirmButton label="Delete all of this run" confirmLabel={`Delete all ${images.length} screenshots of this run?`} onConfirm={() => run("run")} />
+          </>
+        )}
+      </div>
+      {msg && <p className="small">{msg}</p>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: ".6rem" }}>
+        {images.map((e) => (
+          <label key={e.evidence_id} style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: ".2rem" }}>
+            <a href={url(e.evidence_id)} target="_blank" rel="noreferrer">
+              <img src={url(e.evidence_id)} alt={e.key} loading="lazy" style={{ height: 96, border: `2px solid ${selected.has(e.evidence_id) ? "var(--accent)" : "var(--border)"}`, borderRadius: 4 }} />
+            </a>
+            <span className="small muted">
+              {onDelete && <input type="checkbox" checked={selected.has(e.evidence_id)} onChange={() => toggle(e.evidence_id)} />} {e.key} · {fmtBytes(e.bytes)}
+            </span>
+          </label>
+        ))}
+      </div>
+      {onDelete && <p className="small muted">Deleted screenshots are removed from storage for good. The findings stay.</p>}
+    </div>
+  );
+}
 
 export const fmtDate = (s: string | null | undefined) => (s ? new Date(s).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "–");
 export const scoreColor = (n: number | null | undefined) =>
@@ -171,7 +235,11 @@ export function Findings({ findings, evidence, url }: { findings: Finding[]; evi
 }
 
 /** The full report for one run. */
-export function RunReport({ detail, evidenceUrl, admin }: { detail: RunDetail; evidenceUrl: (id: string) => string; admin?: boolean }) {
+export function RunReport({ detail, evidenceUrl, admin, onDeleteImages }: {
+  detail: RunDetail; evidenceUrl: (id: string) => string; admin?: boolean;
+  /** Present when the viewer may delete screenshots. */
+  onDeleteImages?: (scope: { evidence_ids: string[] } | "run") => Promise<DeleteResult>;
+}) {
   const { run, evidence } = detail;
   const result = run.result;
   return (
@@ -186,6 +254,7 @@ export function RunReport({ detail, evidenceUrl, admin }: { detail: RunDetail; e
       {run.score && <ScoreSummary score={run.score} />}
       {result && <Findings findings={result.findings} evidence={evidence} url={evidenceUrl} />}
       {result && <Journeys journeys={result.journeys} evidence={evidence} url={evidenceUrl} />}
+      <ScreenshotsPanel evidence={evidence} url={evidenceUrl} onDelete={onDeleteImages} />
       {run.score && <CategoryTable score={run.score} />}
       {admin && result?.static && Object.keys(result.static).length > 0 && (
         <div className="panel">

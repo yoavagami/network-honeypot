@@ -136,6 +136,7 @@ CREATE TABLE readiness.evidence (
   height        integer,
   storage       text NOT NULL CHECK (storage IN ('pg', 's3')),
   storage_key   text,
+  storage_version text,  -- S3 VersionId: deleting that version removes the bytes (the bucket is versioned)
   created_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (run_id, key)
 );

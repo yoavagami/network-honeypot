@@ -10,6 +10,6 @@ export interface Deps {
   /** merchant_admin: internal admin endpoints and workers. */
   admin: MerchantSql;
   network: NetworkLookup;
-  /** Agent Readiness evidence bytes: S3 when configured, else Postgres (the default). */
-  evidence?: EvidenceStore;
+  /** Agent Readiness screenshots: S3 (READINESS_EVIDENCE_BUCKET or DATASET_BUCKET). Unset: screenshots are refused. */
+  readinessImages?: EvidenceStore | null;
 }
