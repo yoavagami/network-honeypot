@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { DEFAULT_EVIDENCE, type EvidenceSettings, type Resolution, type ScanResult, type Score } from "@honeypot/readiness-core";
+import { CAPS, CATEGORIES, JOURNEY_EVIDENCE, LEVEL_NAMES, RUBRIC_VERSION, WEIGHTS, parseScanResult, scoreScan, weightFamily, DEFAULT_EVIDENCE, type EvidenceSettings, type Resolution, type ScanResult, type Score } from "@honeypot/readiness-core";
 import type { Sql, Tx } from "./adapter.js";
 import type { EvidenceStore } from "./evidenceStore.js";
 
@@ -63,7 +63,12 @@ export async function runDetail(sql: Sql | Tx, runId: string) {
   if (!run) return null;
   const evidence = await sql`SELECT evidence_id, key, kind, content_type, bytes, width, height, created_at FROM readiness.evidence WHERE run_id = ${runId} ORDER BY created_at`;
   const { runner_token_id, evidence_policy, ...rest } = run;
-  return { run: rest, evidence };
+  // Runs scored before the breakdown existed: recompute it from the stored result. Same rubric → same numbers.
+  if (rest.result && rest.score && !rest.score.gains && rest.rubric_version === RUBRIC_VERSION) {
+    const parsed = parseScanResult(rest.result);
+    if (parsed.success) rest.score = scoreScan(parsed.data);
+  }
+  return { run: rest, evidence, rubric: rubricFor(rest.archetype) };
 }
 
 /** Latest completed run per host, newest first (the "sites" view). */
@@ -110,4 +115,17 @@ export async function deleteImages(
     await sql`DELETE FROM readiness.evidence WHERE evidence_id IN ${sql(gone.slice(i, i + 1000).map((r) => r.evidence_id))}`;
   }
   return { deleted: gone.length, bytes_freed: gone.reduce((n, r) => n + Number(r.bytes), 0), failed: failed.size };
+}
+
+/** The rubric a report was scored with, in words, so the dashboard can explain every number. */
+export function rubricFor(archetype: string | null) {
+  const family = weightFamily(archetype ?? "commerce");
+  return {
+    version: RUBRIC_VERSION,
+    family,
+    categories: CATEGORIES.map((c) => ({ ...c, weight: WEIGHTS[family][c.id] ?? 0 })),
+    caps: CAPS,
+    levels: LEVEL_NAMES,
+    journey_evidence: JOURNEY_EVIDENCE,
+  };
 }

@@ -120,6 +120,10 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     expect(mine.json().runs.map((r: any) => r.run_id)).toEqual([A.run]);
     const detail = (await dash(A, "GET", `/m/api/readiness/runs/${A.run}`)).json();
     expect(detail.run).not.toHaveProperty("operator");
+    // The report explains itself: category guide, evidence per category, gains per failed check.
+    expect(detail.rubric.categories.find((c: any) => c.id === "C")).toMatchObject({ label: "Product & offer data", weight: 20, why: expect.any(String) });
+    expect(detail.run.score.gains[0]).toMatchObject({ check_id: "C.jsonld.missing", gain: expect.any(Number) });
+    expect(detail.run.score.categories.find((c: any) => c.id === "E").items[0]).toMatchObject({ source: "journey" });
     expect(detail.run.result.findings).toHaveLength(3);
     const ev = await dash(A, "GET", `/m/api/readiness/evidence/${A.evidence}`);
     expect(ev.statusCode).toBe(200);
@@ -224,6 +228,19 @@ describe.skipIf(!testPgUrl)("agent readiness: runner protocol, admin and merchan
     expect((await internal("POST", "/internal/readiness/evidence/delete", { all: true, confirm: "DELETE ALL SCREENSHOTS" })).json()).toMatchObject({ deleted: 1 });
     expect(s3.objects.size).toBe(0);
     expect((await internal("GET", "/internal/readiness/storage")).json().total.images).toBe(0);
+  });
+
+  it("runs stored before the breakdown existed get it recomputed on read, with the same score", async () => {
+    const open = (await runner("POST", "runs", { site: A.host })).json();
+    const plain = result(A.host);
+    const noEvidence = { ...plain, journeys: plain.journeys.map((j) => ({ ...j, evidence: [] })), findings: plain.findings.map((f) => ({ ...f, evidence: [] })) };
+    const done = (await runner("PUT", `runs/${open.run_id}/result`, noEvidence)).json();
+    expect(done.score.gains.length).toBeGreaterThan(0);
+    // Simulate an old stored score: no items, no gains.
+    await db.admin`UPDATE readiness.runs SET score = score - 'gains' WHERE run_id = ${open.run_id}`;
+    const d = (await internal("GET", `/internal/readiness/runs/${open.run_id}`)).json();
+    expect(d.run.score.overall).toBe(done.score.overall);
+    expect(d.run.score.gains.length).toBeGreaterThan(0);
   });
 
   it("a revoked runner token stops working", async () => {
