@@ -95,7 +95,7 @@ function EvidenceLinks({ keys, evidence, url }: { keys: string[]; evidence: Evid
   );
 }
 
-function FindingCard({ f, gain, guide, evidence, url }: { f: Finding; gain?: number; guide?: CategoryGuide; evidence: EvidenceRow[]; url: (id: string) => string }) {
+export function FindingCard({ f, gain, guide, evidence, url }: { f: Finding; gain?: number; guide?: CategoryGuide; evidence: EvidenceRow[]; url: (id: string) => string }) {
   return (
     <div style={{ padding: ".75rem 0", borderTop: "1px solid var(--border)" }}>
       <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -263,7 +263,11 @@ export function HowScoringWorks({ score, rubric }: { score: Score; rubric?: Rubr
             <li><strong>Checks</strong> pass (counts fully), partly pass (counts half) or fail (counts nothing). Serious problems weigh more: critical 5, major 3, minor 2, info 1. A passed check weighs 3. Each is scaled by how sure we are.</li>
             <li><strong>The purchase attempt</strong> counts as strong evidence (weight 5) for getting in, search &amp; cart, and checkout, depending on how far the agent got.</li>
             <li><strong>Category score</strong> = weighted average of its evidence, 0–100. A critical failure caps that category at {rubric?.caps.criticalInCategory ?? 40}.</li>
-            <li><strong>Overall score</strong> = categories weighted for an online shop (checkout and product data weigh most), counting only categories this scan tested. Caps: a critical access failure limits it to {rubric?.caps.criticalAccess ?? 60}; an agent blocked at the door to {rubric?.caps.webDoorClosed ?? 30}.</li>
+            {(rubric?.groups ?? []).map((g) => (
+              <li key={g.id}><strong>{g.label}</strong> ({g.question.toLowerCase()}) = {Object.entries(g.weights).map(([id, w]) => `${rubric?.categories.find((c) => c.id === id)?.label ?? id} ${w}%`).join(" · ")}.</li>
+            ))}
+            <li><strong>Agent files with no measured effect</strong> (llms.txt, /.well-known agent files, MCP and similar) are listed but worth 0 points: AI agents rarely fetch them today.</li>
+            <li><strong>Overall score</strong> = categories weighted for an online shop (getting in and checkout weigh most), counting only categories this scan tested. Caps: a critical access failure limits it to {rubric?.caps.criticalAccess ?? 60}; an agent blocked at the door to {rubric?.caps.webDoorClosed ?? 30}.</li>
             <li><strong>"+N points"</strong> on a fix is computed by rescoring the scan as if that check passed.</li>
           </ul>
           <p className="muted" style={{ marginBottom: 0 }}>Rubric {score.rubric_version}. Weights: {(rubric?.categories ?? []).filter((c) => c.weight > 0).map((c) => `${c.label} ${c.weight}%`).join(" · ")}.</p>

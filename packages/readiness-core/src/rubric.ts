@@ -1,11 +1,15 @@
 import type { CategoryId, CheckResult, JourneyOutcome, Severity } from "./schema.js";
 
 /**
- * Rubric v0.2 (e-commerce first, conversion-weighted). docs/agent-readiness/product-discovery.md §0.4.
+ * Rubric v0.3 (e-commerce first, conversion-weighted). docs/agent-readiness/product-discovery.md §0.4.
  * Changing a weight or a cap changes scores: bump RUBRIC_VERSION so old and new runs aren't compared
  * as if they were the same measurement.
+ *
+ * 0.3: two headline questions, Found and Bought (GROUPS); access and checkout weigh more, protocols and
+ * offer data a little less; agent files with no measured effect on agents (INFO_ONLY) score 0 points.
+ * Evidence: reports/Agent commerce optimization landscape.md.
  */
-export const RUBRIC_VERSION = "0.2";
+export const RUBRIC_VERSION = "0.3";
 
 /**
  * A category as merchants see it: a plain name, what we check, and why it matters for checkout.
@@ -76,10 +80,42 @@ export const CATEGORIES: CategoryDef[] = [
 
 /** Category weights per archetype family. Trust (T) is a gate, not a weight. */
 export const WEIGHTS: Record<"commerce" | "informational" | "saas", Partial<Record<CategoryId, number>>> = {
-  commerce: { A: 25, B: 5, C: 20, D: 10, E: 15, F: 10, G: 15 },
+  commerce: { A: 25, B: 5, C: 15, D: 10, E: 15, F: 5, G: 25 },
   informational: { A: 25, B: 25, C: 35, D: 15 },
   saas: { A: 20, B: 15, C: 20, D: 10, E: 10, F: 25 },
 };
+
+/**
+ * The two questions a merchant asks, each a weighted mean of category scores (commerce sites only).
+ * "Getting in" counts for both: a blocked agent neither reads nor buys.
+ */
+export interface GroupDef { id: "found" | "bought"; label: string; question: string; what: string; weights: Partial<Record<CategoryId, number>> }
+export const GROUPS: GroupDef[] = [
+  {
+    id: "found", label: "Found", question: "Can AI shopping engines find and understand your products?",
+    what: "Whether AI shopping engines can read your products without running JavaScript, get the right price, currency and stock, and find your pages and feeds.",
+    weights: { A: 20, B: 25, C: 40, F: 15 },
+  },
+  {
+    id: "bought", label: "Bought", question: "Can an AI agent complete a purchase?",
+    what: "Whether an AI agent gets in, picks the right product and size, adds it to the cart and gets through checkout, measured by an agent actually trying.",
+    weights: { A: 30, D: 10, E: 25, G: 35 },
+  },
+];
+
+/**
+ * Checks for agent files and protocols with no measured effect on agent success yet (llms.txt, /.well-known
+ * agent files, MCP/WebMCP, NLWeb, A2A cards, auth.md, skills). Shown as information, worth 0 points, so the
+ * score never sends a merchant to do work that doesn't move agents. Matched on the check id's second part.
+ */
+export const INFO_ONLY_TOPICS = [
+  "llms", "llms_txt", "wellknown", "well_known", "mcp", "webmcp", "nlweb", "a2a", "agent_card", "agents_json",
+  "auth_md", "skills", "markdown", "ai_plugin",
+] as const;
+export function isInfoOnly(checkId: string): boolean {
+  const topic = checkId.split(".")[1] ?? "";
+  return (INFO_ONLY_TOPICS as readonly string[]).includes(topic);
+}
 
 export function weightFamily(archetype: string): keyof typeof WEIGHTS {
   const a = archetype.toLowerCase();

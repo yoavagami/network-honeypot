@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CategoryBreakdown, FixFirst, HowScoringWorks, JourneyFunnel } from "./explain.js";
-import type { DeleteResult, EvidenceRow, Finding, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
+import { FixWithAI, can } from "./fixWithAi.js";
+import type { DeleteResult, Entitlements, EvidenceRow, Finding, FixEvent, FixPrompt, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
 
 /** Shared readiness views: the admin and merchant pages show the same report, from different APIs. */
 
@@ -117,10 +118,25 @@ export function RunStatus({ r }: { r: Pick<RunRow, "status" | "beta" | "error"> 
   );
 }
 
-/** Header cards: overall, web door, protocol door, confidence. */
-export function ScoreSummary({ score }: { score: Score }) {
+/** The two headline questions: can AI engines find the products, can an agent buy. */
+export function FoundBought({ score }: { score: Score }) {
+  if (!score.found || !score.bought) return null;
+  const card = (g: NonNullable<Score["found"]>) => (
+    <div className="stat-card" title={g.caps.join(" · ") || undefined}>
+      <div className="label">{g.label}</div>
+      <div className="value"><ScoreNumber value={g.score} /><span className="muted small"> / 100</span></div>
+      <div className="small muted" style={{ marginTop: ".25rem" }}>{g.question}</div>
+      {g.caps.length > 0 && <div className="small" style={{ color: "var(--high)", marginTop: ".25rem" }}>Capped: {g.caps.join(" · ")}</div>}
+    </div>
+  );
+  return <div className="stat-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>{card(score.bought)}{card(score.found)}</div>;
+}
+
+/** Header cards: Found and Bought (when the plan shows them), then overall, web door, protocol door, confidence. */
+export function ScoreSummary({ score, entitlements }: { score: Score; entitlements?: Entitlements }) {
   return (
     <>
+      {can(entitlements, "found_bought_scores") && <FoundBought score={score} />}
       <div className="stat-grid">
         <div className="stat-card"><div className="label">Agent readiness</div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
         <div className="stat-card"><div className="label" title="How far a browser-based AI agent got in your shop">How far agents get</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
@@ -249,10 +265,12 @@ export function Findings({ findings, evidence, url }: { findings: Finding[]; evi
 }
 
 /** The full report for one run. */
-export function RunReport({ detail, evidenceUrl, admin, onDeleteImages }: {
+export function RunReport({ detail, evidenceUrl, admin, onDeleteImages, buildFixPrompt }: {
   detail: RunDetail; evidenceUrl: (id: string) => string; admin?: boolean;
   /** Present when the viewer may delete screenshots. */
   onDeleteImages?: (scope: { evidence_ids: string[] } | "run") => Promise<DeleteResult>;
+  /** Builds the "Fix with AI" prompt on the server. */
+  buildFixPrompt?: (findings: number[], event: FixEvent) => Promise<FixPrompt>;
 }) {
   const { run, evidence } = detail;
   const result = run.result;
@@ -267,9 +285,12 @@ export function RunReport({ detail, evidenceUrl, admin, onDeleteImages }: {
       </p>
       {run.status === "failed" && <div className="banner error">The run failed: {run.error}</div>}
       {result?.summary && <p>{result.summary}</p>}
-      {run.score && <ScoreSummary score={run.score} />}
+      {run.score && <ScoreSummary score={run.score} entitlements={detail.entitlements} />}
       {result && <JourneyFunnel journeys={result.journeys} />}
-      {result && run.score && explained
+      {result && run.score && explained && detail.fixes && buildFixPrompt && can(detail.entitlements, "fix_with_ai")
+        ? <FixWithAI fixes={detail.fixes} findings={result.findings} score={run.score} rubric={detail.rubric} evidence={evidence} url={evidenceUrl}
+            build={buildFixPrompt} entitlements={detail.entitlements} site={run.host} />
+        : result && run.score && explained
         ? <FixFirst findings={result.findings} score={run.score} rubric={detail.rubric} evidence={evidence} url={evidenceUrl} />
         : result && <Findings findings={result.findings} evidence={evidence} url={evidenceUrl} />}
       {run.score && (explained ? <CategoryBreakdown score={run.score} rubric={detail.rubric} findings={result?.findings ?? []} /> : <CategoryTable score={run.score} />)}

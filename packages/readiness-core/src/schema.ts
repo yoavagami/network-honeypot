@@ -94,6 +94,8 @@ export const staticSchema = z
     markdown_negotiation: z.boolean().optional(),
     mcp_json: z.boolean().optional(),
     sitemap: z.boolean().optional(),
+    /** Shop platform when the runner could tell (shopify, woocommerce, magento, bigcommerce, custom). */
+    platform: z.string().toLowerCase().max(40).optional(),
   })
   .passthrough();
 

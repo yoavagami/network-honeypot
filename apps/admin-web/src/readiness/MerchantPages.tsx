@@ -37,18 +37,20 @@ export function MerchantReadinessPage() {
       <div className="panel">
         <h2>Your sites</h2>
         <table>
-          <thead><tr><th>Site</th><th>Score</th><th>Agents get to</th><th>To fix</th><th>Last scan</th></tr></thead>
+          <thead><tr><th>Site</th><th>Score</th><th title="Can an AI agent complete a purchase?">Bought</th><th title="Can AI shopping engines find and understand the products?">Found</th><th>Agents get to</th><th>To fix</th><th>Last scan</th></tr></thead>
           <tbody>
             {data?.sites.map((s) => (
               <tr key={s.host}>
                 <td><Link to={`/m/readiness/${s.run_id}`}>{s.host}</Link> <RunStatus r={s} /></td>
                 <td><ScoreNumber value={s.overall} size="1rem" /></td>
+                <td><ScoreNumber value={s.bought} size="1rem" /></td>
+                <td><ScoreNumber value={s.found} size="1rem" /></td>
                 <td><LevelBadge level={s.web_level} /></td>
                 <td>{s.findings}</td>
                 <td className="small">{fmtDate(s.completed_at)}</td>
               </tr>
             ))}
-            {data && data.sites.length === 0 && <tr><td colSpan={5} className="muted">No reports yet.{canRequest && data.verified_hosts.length > 0 ? " Request a scan below." : ""}</td></tr>}
+            {data && data.sites.length === 0 && <tr><td colSpan={7} className="muted">No reports yet.{canRequest && data.verified_hosts.length > 0 ? " Request a scan below." : ""}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -121,7 +123,8 @@ export function MerchantReadinessRunPage() {
     <div>
       <div className="toolbar"><h1 style={{ marginRight: "auto" }}>{data?.run.host ?? "Report"}</h1><Link className="small" to="/m/readiness">All sites</Link></div>
       {error && <div className="banner error">{error}</div>}
-      {data && <RunReport detail={data} evidenceUrl={readinessMerchant.evidenceUrl} onDeleteImages={onDeleteImages} />}
+      {data && <RunReport detail={data} evidenceUrl={readinessMerchant.evidenceUrl} onDeleteImages={onDeleteImages}
+        buildFixPrompt={(findings, event) => readinessMerchant.fixPrompt(data.run.run_id, findings, event)} />}
     </div>
   );
 }

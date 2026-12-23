@@ -4,7 +4,7 @@ import { audit } from "../audit.js";
 
 /**
  * Agent Readiness (docs/agent-readiness/product-discovery.md §0): a thin proxy to merchant-api's
- * /internal/readiness/*. Any admin reads; only a superadmin changes the evidence setting or runner tokens.
+ * /internal/readiness/*. Any admin reads; only a superadmin changes the evidence setting, runner tokens, plans or stored scores.
  */
 const QUERY = new Set(["host", "merchant_id", "limit"]);
 const RUN_ID = /^rr_[A-Za-z0-9]{20}$/;
@@ -61,6 +61,43 @@ export function registerReadinessRoutes(app: FastifyInstance) {
     if (!RUN_ID.test(param(request))) return notFound(reply);
     return forward(request, reply, "GET", `runs/${param(request)}`);
   });
+  // Fix with AI: any admin builds the prompt for a run.
+  app.post("/api/readiness/runs/:id/fix-prompt", async (request, reply) => {
+    if (!RUN_ID.test(param(request))) return notFound(reply);
+    const b = (request.body ?? {}) as Record<string, unknown>;
+    const findings = Array.isArray(b.findings) ? b.findings.filter((x): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < 500).slice(0, 500) : [];
+    const event = b.event === "copy" || b.event === "download" ? b.event : "preview";
+    return forward(request, reply, "POST", `runs/${param(request)}/fix-prompt`, { body: { findings, event } });
+  });
+
+  // Plans and per-merchant entitlements: any admin reads; only a superadmin changes them.
+  app.get("/api/readiness/plans", async (request, reply) => forward(request, reply, "GET", "plans"));
+  app.post("/api/readiness/plans", async (request, reply) => {
+    if (superadminOnly(request, reply, "plans")) return;
+    const b = (request.body ?? {}) as Record<string, unknown>;
+    const body = {
+      plan_id: String(b.plan_id ?? "").slice(0, 40), name: String(b.name ?? "").slice(0, 80),
+      limits: b.limits && typeof b.limits === "object" && !Array.isArray(b.limits) ? b.limits : {}, make_default: b.make_default === true,
+    };
+    await log(request, "readiness_plan_save", body.plan_id, { make_default: body.make_default });
+    return forward(request, reply, "POST", "plans", { body });
+  });
+  app.post("/api/readiness/entitlements", async (request, reply) => {
+    if (superadminOnly(request, reply, "merchant plans")) return;
+    const b = (request.body ?? {}) as Record<string, unknown>;
+    const body = {
+      merchant_id: String(b.merchant_id ?? "").slice(0, 20), plan_id: typeof b.plan_id === "string" ? b.plan_id.slice(0, 40) : null,
+      overrides: b.overrides && typeof b.overrides === "object" && !Array.isArray(b.overrides) ? b.overrides : {},
+    };
+    await log(request, "readiness_entitlement_save", body.merchant_id, { plan_id: body.plan_id });
+    return forward(request, reply, "POST", "entitlements", { body });
+  });
+  app.post("/api/readiness/rescore", async (request, reply) => {
+    if (superadminOnly(request, reply, "stored scores")) return;
+    await log(request, "readiness_rescore", null);
+    return forward(request, reply, "POST", "rescore", { body: {} });
+  });
+
   app.get("/api/readiness/evidence/:id", async (request, reply) => {
     if (!EVIDENCE_ID.test(param(request))) return notFound(reply);
     return forward(request, reply, "GET", `evidence/${param(request)}`, { binary: true });
