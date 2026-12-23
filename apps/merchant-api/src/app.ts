@@ -8,6 +8,7 @@ import { registerInternal } from "./routes/internal.js";
 import { registerStatic } from "./routes/static.js";
 import { sendError } from "./errors.js";
 import { registerPageHits } from "./pageHits.js";
+import { registerReadinessModule } from "./readiness.js";
 
 /** Builds the merchant API (tests call this with their own database and config). */
 export async function buildApp(deps: Deps, opts: { logger?: boolean | object } = {}): Promise<FastifyInstance> {
@@ -43,6 +44,8 @@ export async function buildApp(deps: Deps, opts: { logger?: boolean | object } =
   registerPageHits(app, deps);
   registerInternal(app, deps);
   registerDashboard(app, deps);
+  // Agent Readiness (docs/agent-readiness/product-discovery.md §0): after the internal and dashboard auth hooks.
+  registerReadinessModule(app, deps);
   registerCollect(app, deps);
   registerServerApi(app, deps);
   registerStatic(app, deps);

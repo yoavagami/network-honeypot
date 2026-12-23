@@ -26,6 +26,8 @@ import { AccessLogPage } from "./pages/AccessLogPage.js";
 import { MerchantsPage, MerchantTrafficPage, MerchantTrafficVisitPage, MerchantTrafficOrderPage } from "./pages/MerchantsAdmin.js";
 import { TrainingDataPage } from "./pages/TrainingDataPage.js";
 import { MlSettingsPage } from "./pages/MlSettingsPage.js";
+import { ReadinessSitesPage, ReadinessRunsPage, ReadinessRunPage, ReadinessRequestsPage, ReadinessSettingsPage } from "./readiness/AdminPages.js";
+import { MerchantReadinessPage, MerchantReadinessRunPage } from "./readiness/MerchantPages.js";
 import {
   MerchantAuthProvider, RequireMerchant, MerchantLayout, MerchantLoginPage, MerchantInvitePage, MerchantOverviewPage, MerchantLivePage,
   MerchantVisitsPage, MerchantVisitPage, MerchantOrdersPage, MerchantTestRunsPage, MerchantTestRunPage, MerchantOrderPage, MerchantIntegrationPage, MerchantSettingsPage,
@@ -64,6 +66,8 @@ function MerchantRoutes() {
           <Route path="test-runs" element={<MerchantTestRunsPage />} />
           <Route path="test-runs/:label" element={<MerchantTestRunPage />} />
           <Route path="integration" element={<MerchantIntegrationPage />} />
+          <Route path="readiness" element={<MerchantReadinessPage />} />
+          <Route path="readiness/:id" element={<MerchantReadinessRunPage />} />
           <Route path="settings" element={<MerchantSettingsPage />} />
         </Route>
       </Routes>
@@ -130,6 +134,11 @@ function AdminApp() {
           <Route path="merchant-traffic" element={<MerchantTrafficPage />} />
           <Route path="training-data" element={<TrainingDataPage />} />
           <Route path="settings/ml" element={<MlSettingsPage />} />
+          <Route path="readiness" element={<ReadinessSitesPage />} />
+          <Route path="readiness/runs" element={<ReadinessRunsPage />} />
+          <Route path="readiness/runs/:id" element={<ReadinessRunPage />} />
+          <Route path="readiness/requests" element={<ReadinessRequestsPage />} />
+          <Route path="readiness/settings" element={<ReadinessSettingsPage />} />
           <Route path="test-runs" element={<TestRunsPage />} />
           <Route path="test-runs/:label" element={<TestRunPage />} />
           <Route path="merchant-traffic/visits/:id" element={<MerchantTrafficVisitPage />} />

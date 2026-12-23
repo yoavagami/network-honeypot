@@ -1,0 +1,129 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "www.etsy.com",
+  "archetype": "marketplace",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L3 (understandable) — action blocked by listing-level input",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 403,
+      "agent": 403,
+      "bot": 403
+    },
+    "robots_ai_agents": [],
+    "llms_txt": true,
+    "ucp": false,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "Find a personalized leather keychain, choose colour, add to cart, reach checkout",
+      "outcome": "blocked_at_add_to_cart",
+      "door": "browser",
+      "steps": 8,
+      "stop_reason": "seller made a 'Phone number' free-text field required; not filled (personal data)",
+      "blockers": [
+        "cookie_banner",
+        "listing_opens_new_tab",
+        "select_reset_on_rerender",
+        "required_pii_free_text"
+      ],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.http_agents",
+      "category": "A",
+      "severity": "critical",
+      "result": "fail",
+      "url": "/",
+      "test_performed": "GET / with any non-browser client",
+      "expected": "200",
+      "actual": "403 for browser, agent and bot UAs from a script (DataDome); real Chrome passes",
+      "impact": "Fetch-based agents can't read listings at all",
+      "recommendation": "Allow verified AI fetchers; Etsy already publishes llms.txt",
+      "confidence": 0.85,
+      "conversion_lever": "discovery",
+      "evidence": []
+    },
+    {
+      "check_id": "C.jsonld.rich",
+      "category": "C",
+      "severity": "info",
+      "result": "pass",
+      "url": "/listing/…",
+      "test_performed": "Read JSON-LD",
+      "expected": "Product + Offer + rating",
+      "actual": "Product, Offer (EUR, InStock), AggregateRating, FAQPage, BreadcrumbList",
+      "impact": "Strong understanding layer",
+      "recommendation": "",
+      "confidence": 0.9,
+      "evidence": []
+    },
+    {
+      "check_id": "E.variant.native_select",
+      "category": "E",
+      "severity": "info",
+      "result": "pass",
+      "url": "/listing/…",
+      "test_performed": "Variant controls",
+      "expected": "Labelled controls with stock state",
+      "actual": "Native <select> with '[Sold out]' and price per option",
+      "impact": "Best practice: agents read stock and price per variant",
+      "recommendation": "",
+      "confidence": 0.9,
+      "conversion_lever": "add-to-cart",
+      "evidence": []
+    },
+    {
+      "check_id": "E.state.rerender",
+      "category": "E",
+      "severity": "minor",
+      "result": "partial",
+      "url": "/listing/…",
+      "test_performed": "Set two variant selects",
+      "expected": "Both values persist",
+      "actual": "Second select reset after the first change re-rendered the form; element references went stale",
+      "impact": "Agents add the wrong variant or fail silently",
+      "recommendation": "Keep form state across re-renders; reflect selection in URL (already done) and the control",
+      "confidence": 0.7,
+      "evidence": []
+    },
+    {
+      "check_id": "G.input.required_pii",
+      "category": "G",
+      "severity": "critical",
+      "result": "fail",
+      "url": "/listing/…",
+      "test_performed": "Add to cart",
+      "expected": "Optional notes optional; personal data collected at checkout",
+      "actual": "'Phone number' free-text field required only after clicking Add to cart; no required marker",
+      "impact": "Agent must invent or leak personal data, or abandon",
+      "recommendation": "Collect phone in checkout (structured, consented); mark required fields before submit",
+      "confidence": 0.9,
+      "conversion_lever": "add-to-cart",
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "none",
+    "acp": "none"
+  },
+  "beta": true
+}

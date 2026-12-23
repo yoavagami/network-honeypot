@@ -17,6 +17,7 @@ const DETECTION_NAV: NavItem[] = [
   { to: "/merchant-traffic", label: "Traffic & orders" },
   { to: "/test-runs", label: "Test runs" },
   { to: "/training-data", label: "Training data" },
+  { to: "/readiness", label: "Agent readiness" },
   // Every admin sees it; only a superadmin can change the switches (the API enforces it).
   { to: "/settings/ml", label: "ML model settings" },
 ];

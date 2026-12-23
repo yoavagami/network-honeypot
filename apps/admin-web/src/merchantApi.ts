@@ -215,3 +215,6 @@ export const merchant = {
   policy: () => mreq<{ policy: Policy; default: Policy }>("/m/api/policy"),
   savePolicy: (p: Policy) => mreq<{ policy: Policy }>("/m/api/policy", { method: "PUT", body: JSON.stringify(p) }),
 };
+
+/** Shared with the readiness pages (src/readiness/api.ts). */
+export { mreq, MBASE };

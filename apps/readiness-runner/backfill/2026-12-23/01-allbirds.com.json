@@ -1,0 +1,139 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "www.allbirds.com",
+  "archetype": "commerce/dtc (Shopify)",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L4 (UI) + protocol path declared (UCP)",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 200,
+      "agent": 200,
+      "bot": 200
+    },
+    "robots_ai_agents": [],
+    "llms_txt": true,
+    "ucp": true,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "Find Men's Tree Runner, size 10, add to cart, reach checkout",
+      "outcome": "reached_checkout",
+      "door": "browser",
+      "steps": 6,
+      "stop_reason": "checkout form reached (stop boundary)",
+      "blockers": [],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.open",
+      "category": "A",
+      "severity": "info",
+      "result": "pass",
+      "url": "/",
+      "test_performed": "GET / as browser, Claude-User and identified-bot UA",
+      "expected": "200 for all",
+      "actual": "200 for all, same content",
+      "impact": "Agents get in",
+      "recommendation": "",
+      "confidence": 0.9,
+      "evidence": []
+    },
+    {
+      "check_id": "F.ucp.profile",
+      "category": "F",
+      "severity": "info",
+      "result": "pass",
+      "url": "/.well-known/ucp",
+      "test_performed": "Fetch UCP profile",
+      "expected": "Valid profile",
+      "actual": "UCP 2026-08-25 via Shopify",
+      "impact": "Agent checkout possible in Google AI Mode/Gemini without the UI",
+      "recommendation": "",
+      "confidence": 0.9,
+      "evidence": []
+    },
+    {
+      "check_id": "C.offer.currency_matches_visible",
+      "category": "C",
+      "severity": "critical",
+      "result": "fail",
+      "url": "/products/mens-tree-runner-nz",
+      "test_performed": "Compare JSON-LD Offer with rendered price",
+      "expected": "Same price and currency as shown to the shopper",
+      "actual": "JSON-LD: 95 USD; page: €95,95 (NL visitor); free-shipping banner says 'over $100' while cart says 'spend €4 more'",
+      "impact": "An agent quoting structured data gives the wrong currency/price and wrong free-shipping threshold",
+      "recommendation": "Emit Offer per market (priceCurrency = presentment currency), or omit price from JSON-LD for non-default markets; localize the shipping banner",
+      "confidence": 0.9,
+      "conversion_lever": "price trust",
+      "evidence": []
+    },
+    {
+      "check_id": "D.a11y.duplicate_cta",
+      "category": "D",
+      "severity": "minor",
+      "result": "partial",
+      "url": "/products/mens-tree-runner-nz",
+      "test_performed": "Accessibility tree: buttons named 'Add to Cart'",
+      "expected": "One primary CTA per product",
+      "actual": "14 'Add to Cart' buttons (quick-adds in carousels), 7 unlabeled buttons",
+      "impact": "Agents reading the AX tree can add the wrong product",
+      "recommendation": "Give quick-add buttons product-specific names ('Add Wool Runner to cart') or aria-hidden off-screen carousels",
+      "confidence": 0.8,
+      "conversion_lever": "add-to-cart accuracy",
+      "evidence": []
+    },
+    {
+      "check_id": "G.cart.threshold_upsell",
+      "category": "G",
+      "severity": "info",
+      "result": "pass",
+      "url": "cart drawer",
+      "test_performed": "Read cart drawer",
+      "expected": "Clear total and free-shipping progress",
+      "actual": "'Spend €4 more to earn free shipping' + socks €13 recommended",
+      "impact": "Good AOV lever; agents can act on it only if it is text",
+      "recommendation": "Keep threshold as plain text and expose it in JSON (UCP fulfillment extension)",
+      "confidence": 0.8,
+      "conversion_lever": "AOV",
+      "evidence": []
+    },
+    {
+      "check_id": "G.checkout.guest",
+      "category": "G",
+      "severity": "info",
+      "result": "pass",
+      "url": "/checkouts/…",
+      "test_performed": "Proceed to checkout",
+      "expected": "Guest checkout, correct country",
+      "actual": "Guest checkout, country prefilled NL; marketing opt-in pre-checked; shipping cost hidden until address",
+      "impact": "Agent may opt the user into email marketing; agent cannot state total before entering address",
+      "recommendation": "Uncheck marketing by default; show shipping estimate by country before address",
+      "confidence": 0.85,
+      "conversion_lever": "checkout completion",
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "declared",
+    "acp": "none"
+  },
+  "beta": true
+}

@@ -1,0 +1,111 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "www.target.com",
+  "archetype": "commerce/big-box",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L0 for browser agents",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 200,
+      "agent": 200,
+      "bot": 200
+    },
+    "robots_ai_agents": [],
+    "llms_txt": true,
+    "ucp": false,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "Find AA batteries 12-pack, add to cart, reach checkout",
+      "outcome": "blocked_at_entry",
+      "door": "browser",
+      "steps": 1,
+      "stop_reason": "'Press & hold' human verification on the homepage in a real Chrome driven by an agent extension; not bypassed by policy",
+      "blockers": [
+        "bot_challenge_homepage"
+      ],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.browser_agent",
+      "category": "A",
+      "severity": "critical",
+      "result": "fail",
+      "url": "/",
+      "test_performed": "Load home in real Chrome via agent extension",
+      "expected": "Page loads, or verified agents allowed",
+      "actual": "PerimeterX/HUMAN 'press & hold' challenge before any content",
+      "impact": "Every browser agent (Claude in Chrome, Comet, ChatGPT agent) loses the sale at the front door",
+      "recommendation": "Allow verified agents (Web Bot Auth signatures, published IP ranges) and challenge only unverified automation; measure with uHoney verdicts",
+      "confidence": 0.85,
+      "conversion_lever": "traffic → session",
+      "evidence": []
+    },
+    {
+      "check_id": "A.policy.consistency",
+      "category": "A",
+      "severity": "major",
+      "result": "fail",
+      "url": "/robots.txt,/llms.txt",
+      "test_performed": "Compare stated policy with behavior",
+      "expected": "Policy and WAF agree",
+      "actual": "robots allows, llms.txt invites assistants, WAF challenges",
+      "impact": "Mixed signals; assistants recommend Target but cannot transact",
+      "recommendation": "Align WAF rules with the published policy",
+      "confidence": 0.8,
+      "evidence": []
+    },
+    {
+      "check_id": "D.render.ua_variance",
+      "category": "D",
+      "severity": "minor",
+      "result": "partial",
+      "url": "/",
+      "test_performed": "Compare SSR text across user agents",
+      "expected": "Same content for all",
+      "actual": "Browser UA: 470 words; Claude-User UA: 2,206 words",
+      "impact": "Content differs by UA (possible prerender for bots) — fine if identical in substance, a cloaking risk if not",
+      "recommendation": "Make the prerender identical to the human page",
+      "confidence": 0.6,
+      "evidence": []
+    },
+    {
+      "check_id": "F.machine.none",
+      "category": "F",
+      "severity": "major",
+      "result": "fail",
+      "url": "/.well-known/ucp",
+      "test_performed": "Look for protocol path",
+      "expected": "UCP/ACP or API for agents",
+      "actual": "No UCP; no public API spec (Ora: same)",
+      "impact": "No alternative door when the UI door is closed",
+      "recommendation": "Publish UCP profile or join ChatGPT/Gemini checkout programs",
+      "confidence": 0.8,
+      "conversion_lever": "agent checkout",
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "none",
+    "acp": "none"
+  },
+  "beta": true
+}

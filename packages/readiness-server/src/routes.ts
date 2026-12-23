@@ -1,0 +1,375 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import {
+  HOST_RE, EVIDENCE_KEY_RE, IMAGE_TYPES, MAX_TEXT_EVIDENCE_BYTES, RESOLUTIONS, imageSize, parseScanResult, runnerEvidencePolicy, scoreScan,
+  type ImageType,
+} from "@honeypot/readiness-core";
+import type { ReadinessAdapter, Tx } from "./adapter.js";
+import type { EvidenceStore } from "./evidenceStore.js";
+import {
+  EVIDENCE_ID_RE, RUN_ID_RE, RUN_LIST_COLUMNS, audit, latestPerHost, newRunnerToken, randomId, readSettings, runDetail, saveResult, sha256,
+} from "./store.js";
+
+export const RUNNER_PREFIX = "/internal/readiness/runner/";
+
+export interface ReadinessDeps {
+  adapter: ReadinessAdapter;
+  evidence: EvidenceStore;
+}
+
+const notFound = (reply: FastifyReply) => reply.status(404).send({ error: { code: "not_found", message: "Not found" } });
+const bad = (reply: FastifyReply, message: string, details?: unknown) =>
+  reply.status(400).send({ error: { code: "invalid_request", message, ...(details ? { details } : {}) } });
+const conflict = (reply: FastifyReply, message: string) => reply.status(409).send({ error: { code: "invalid_state", message } });
+
+const openRunInput = z.object({
+  site: z.string().trim().toLowerCase().regex(HOST_RE),
+  agent_id: z.string().regex(/^[a-z0-9-]{1,40}$/).default("claude-in-chrome"),
+  depth: z.enum(["quick", "standard", "deep", "transaction"]).default("standard"),
+  operator: z.string().trim().min(1).max(80).default("claude-code"),
+  runner_kind: z.enum(["local", "cloud"]).default("local"),
+  request_id: z.string().uuid().nullish(),
+});
+const settingsInput = z.object({ enabled: z.boolean(), resolution: z.enum(["low", "standard", "high"]), failures_only: z.boolean() });
+const requestInput = z.object({
+  host: z.string().trim().toLowerCase().regex(HOST_RE),
+  agent_id: z.string().regex(/^[a-z0-9-]{1,40}$/).default("claude-in-chrome"),
+  depth: z.enum(["quick", "standard", "deep"]).default("standard"),
+  note: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Agent Readiness routes (docs/agent-readiness/product-discovery.md §0.6):
+ *  - runner protocol  /internal/readiness/runner/*  runner token (rk_…), never routed by nginx
+ *  - admin            /internal/readiness/*         internal token, via admin-api (checked by the host)
+ *  - merchant         /m/api/readiness/*            merchant session (checked by the host), own verified hosts only
+ */
+export function registerReadiness(app: FastifyInstance, deps: ReadinessDeps) {
+  const { adapter } = deps;
+  const sql = adapter.adminSql;
+
+  for (const type of IMAGE_TYPES) {
+    if (!app.hasContentTypeParser(type)) app.addContentTypeParser(type, { parseAs: "buffer" }, (_req, body, done) => done(null, body));
+  }
+
+  // ------------------------------------------------------------------ runner protocol
+
+  const runnerTokenOf = async (request: FastifyRequest) => {
+    const h = request.headers.authorization;
+    const value = typeof h === "string" && h.startsWith("Bearer rk_") ? h.slice(7) : null;
+    if (!value || value.length > 100) return null;
+    const [row] = await sql<{ token_id: string; name: string }[]>`
+      UPDATE readiness.runner_tokens SET last_used_at = now() WHERE token_hash = ${sha256(value)} AND revoked_at IS NULL RETURNING token_id, name`;
+    return row ?? null;
+  };
+  app.addHook("onRequest", async (request, reply) => {
+    if (!request.url.startsWith(RUNNER_PREFIX)) return;
+    const token = await runnerTokenOf(request);
+    if (!token) return reply.status(401).send({ error: { code: "unauthenticated", message: "A valid runner token (Authorization: Bearer rk_…) is required." } });
+    (request as any).runnerToken = token;
+  });
+  const runnerToken = (r: FastifyRequest) => (r as any).runnerToken as { token_id: string; name: string };
+  const openRun = async (runId: string) => {
+    const [run] = await sql<any[]>`SELECT run_id, status, host, evidence_policy FROM readiness.runs WHERE run_id = ${runId}`;
+    return run ?? null;
+  };
+
+  app.get(`${RUNNER_PREFIX}ping`, async (request, reply) => {
+    const settings = await readSettings(sql);
+    const agents = await sql`SELECT agent_id, name, status, execution FROM readiness.agents ORDER BY agent_id`;
+    return reply.send({ ok: true, token: runnerToken(request).name, evidence: runnerEvidencePolicy(settings), agents });
+  });
+
+  app.get(`${RUNNER_PREFIX}requests`, async (_request, reply) => {
+    const rows = await sql`SELECT request_id, host, merchant_id IS NOT NULL AS merchant_site, agent_id, depth, note, requested_by, status, created_at
+                           FROM readiness.requests WHERE status IN ('queued', 'running') ORDER BY created_at LIMIT 50`;
+    return reply.send({ requests: rows });
+  });
+
+  app.post(`${RUNNER_PREFIX}runs`, async (request, reply) => {
+    const p = openRunInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid run.", p.error.flatten());
+    const i = p.data;
+    const [agent] = await sql<{ status: string }[]>`SELECT status FROM readiness.agents WHERE agent_id = ${i.agent_id}`;
+    if (!agent) return bad(reply, `Unknown agent ${i.agent_id}.`);
+    if (agent.status !== "active") return bad(reply, `Agent ${i.agent_id} is ${agent.status}.`);
+    const policy = runnerEvidencePolicy(await readSettings(sql));
+    const merchantId = await adapter.resolveMerchantForHost(i.site);
+    const runId = randomId("rr_");
+    await sql.begin(async (tx) => {
+      await tx`INSERT INTO readiness.runs (run_id, host, merchant_id, agent_id, runner_kind, operator, runner_token_id, depth, request_id, evidence_policy)
+               VALUES (${runId}, ${i.site}, ${merchantId}, ${i.agent_id}, ${i.runner_kind}, ${i.operator}, ${runnerToken(request).token_id}, ${i.depth}, ${i.request_id ?? null}, ${tx.json(policy as any)})`;
+      if (i.request_id) await tx`UPDATE readiness.requests SET status = 'running' WHERE request_id = ${i.request_id} AND status = 'queued'`;
+      await audit(tx, `runner:${runnerToken(request).name}`, "run.opened", merchantId, { run_id: runId, host: i.site });
+    });
+    return reply.status(201).send({ run_id: runId, host: i.site, merchant_visible: merchantId !== null, evidence: policy });
+  });
+
+  app.put<{ Params: { id: string; key: string } }>(`${RUNNER_PREFIX}runs/:id/evidence/:key`, { bodyLimit: 1_000_000 }, async (request, reply) => {
+    const { id, key } = request.params;
+    if (!RUN_ID_RE.test(id) || !EVIDENCE_KEY_RE.test(key)) return notFound(reply);
+    const run = await openRun(id);
+    if (!run) return notFound(reply);
+    if (run.status !== "open") return conflict(reply, "The run is closed.");
+    const policy = run.evidence_policy as ReturnType<typeof runnerEvidencePolicy>;
+    const contentType = String(request.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+    const body = request.body;
+    let kind: "image" | "text";
+    let data: Buffer;
+    let size: { width: number; height: number } | null = null;
+    if ((IMAGE_TYPES as readonly string[]).includes(contentType)) {
+      if (!policy.enabled) return reply.status(403).send({ error: { code: "evidence_disabled", message: "Image evidence is switched off in Admin → Readiness → Settings." } });
+      if (!Buffer.isBuffer(body)) return bad(reply, "Send the image bytes as the request body.");
+      data = body;
+      const info = imageSize(data);
+      if (!info || info.type !== (contentType as ImageType)) return bad(reply, "The body is not a valid image of the declared type.");
+      if (info.width > policy.max_width) return reply.status(413).send({ error: { code: "image_too_large", message: `Images may be at most ${policy.max_width}px wide (setting: ${policy.resolution}); got ${info.width}px. Resize before upload.` } });
+      if (data.length > policy.max_bytes) return reply.status(413).send({ error: { code: "image_too_large", message: `Images may be at most ${policy.max_bytes} bytes; got ${data.length}.` } });
+      const [cnt] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM readiness.evidence WHERE run_id = ${id} AND kind = 'image'`;
+      if ((cnt?.n ?? 0) >= policy.max_images) return reply.status(413).send({ error: { code: "too_many_images", message: `At most ${policy.max_images} images per run.` } });
+      kind = "image";
+      size = { width: info.width, height: info.height };
+    } else if (contentType === "text/plain") {
+      const s = typeof body === "string" ? body : "";
+      data = Buffer.from(s, "utf8");
+      if (!data.length) return bad(reply, "Empty text evidence.");
+      if (data.length > MAX_TEXT_EVIDENCE_BYTES) return reply.status(413).send({ error: { code: "text_too_large", message: `Text evidence may be at most ${MAX_TEXT_EVIDENCE_BYTES} bytes.` } });
+      kind = "text";
+    } else {
+      return reply.status(415).send({ error: { code: "unsupported_media_type", message: `Send ${IMAGE_TYPES.join(", ")} or text/plain.` } });
+    }
+    const evidenceId = randomId("ev_");
+    try {
+      await sql.begin(async (tx) => {
+        const storageKey = await deps.evidence.put({ tx, evidenceId, merchantId: null, key, data, contentType });
+        await tx`INSERT INTO readiness.evidence (evidence_id, run_id, key, kind, content_type, bytes, width, height, storage, storage_key)
+                 VALUES (${evidenceId}, ${id}, ${key}, ${kind}, ${contentType}, ${data.length}, ${size?.width ?? null}, ${size?.height ?? null}, ${deps.evidence.kind}, ${storageKey})`;
+      });
+    } catch (e: any) {
+      if (e?.code === "23505") return conflict(reply, `Evidence ${key} was already uploaded for this run.`);
+      throw e;
+    }
+    return reply.status(201).send({ evidence_id: evidenceId, key, kind, bytes: data.length, ...(size ?? {}) });
+  });
+
+  app.put<{ Params: { id: string } }>(`${RUNNER_PREFIX}runs/:id/result`, { bodyLimit: 2_000_000 }, async (request, reply) => {
+    const { id } = request.params;
+    if (!RUN_ID_RE.test(id)) return notFound(reply);
+    const run = await openRun(id);
+    if (!run) return notFound(reply);
+    if (run.status === "failed") return conflict(reply, "The run was marked failed.");
+    const p = parseScanResult(request.body);
+    if (!p.success) return bad(reply, "The result does not match ScanResult v1.", p.error.flatten());
+    const result = p.data;
+    if (result.site !== run.host) return bad(reply, `The result is for ${result.site} but the run was opened for ${run.host}.`);
+    const keys = new Set((await sql<{ key: string }[]>`SELECT key FROM readiness.evidence WHERE run_id = ${id}`).map((r) => r.key));
+    const missing = [...result.findings.flatMap((f) => f.evidence), ...result.journeys.flatMap((j) => j.evidence)].filter((k) => !keys.has(k));
+    if (missing.length) return bad(reply, `Evidence referenced but not uploaded: ${[...new Set(missing)].slice(0, 10).join(", ")}.`);
+    // The server's score, never the runner's.
+    const score = scoreScan(result);
+    const merchantId = await adapter.resolveMerchantForHost(result.site);
+    await sql.begin(async (tx) => {
+      await saveResult(tx, id, merchantId, result, score);
+      await audit(tx, `runner:${runnerToken(request).name}`, run.status === "completed" ? "run.result_replaced" : "run.completed", merchantId, { run_id: id, overall: score.overall });
+    });
+    return reply.send({ run_id: id, merchant_visible: merchantId !== null, score });
+  });
+
+  app.post<{ Params: { id: string } }>(`${RUNNER_PREFIX}runs/:id/fail`, async (request, reply) => {
+    const { id } = request.params;
+    if (!RUN_ID_RE.test(id)) return notFound(reply);
+    const error = String((request.body as { error?: unknown } | undefined)?.error ?? "").slice(0, 1000) || "unspecified";
+    const r = await sql`UPDATE readiness.runs SET status = 'failed', error = ${error}, completed_at = now() WHERE run_id = ${id} AND status = 'open' RETURNING 1`;
+    if (!r.length) return conflict(reply, "Only an open run can be marked failed.");
+    return reply.send({ run_id: id, status: "failed" });
+  });
+
+  // ------------------------------------------------------------------ admin (internal token, via admin-api)
+
+  const A = "/internal/readiness";
+  const adminActor = (r: FastifyRequest) => `admin:${adapter.adminName(r)}`;
+
+  app.get(`${A}/sites`, async (_request, reply) => {
+    const sites = await latestPerHost(sql);
+    return reply.send({ sites });
+  });
+
+  app.get(`${A}/runs`, async (request, reply) => {
+    const q = request.query as Record<string, string>;
+    const host = q.host && HOST_RE.test(q.host) ? q.host : null;
+    const merchantId = q.merchant_id && /^mer_[0-9A-HJKMNP-TV-Z]{8}$/.test(q.merchant_id) ? q.merchant_id : null;
+    const limit = Math.min(Math.max(Number(q.limit) || 100, 1), 500);
+    const runs = await sql`
+      SELECT ${RUN_LIST_COLUMNS(sql)} FROM readiness.runs
+      WHERE true ${host ? sql`AND host = ${host}` : sql``} ${merchantId ? sql`AND merchant_id = ${merchantId}` : sql``}
+      ORDER BY created_at DESC LIMIT ${limit}`;
+    return reply.send({ runs });
+  });
+
+  app.get<{ Params: { id: string } }>(`${A}/runs/:id`, async (request, reply) => {
+    if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
+    const detail = await runDetail(sql, request.params.id);
+    return detail ? reply.send(detail) : notFound(reply);
+  });
+
+  const sendEvidence = async (reply: FastifyReply, row: any, fetchSql: any) => {
+    const data = await deps.evidence.get({ sql: fetchSql, evidenceId: row.evidence_id, storageKey: row.storage_key });
+    if (!data) return notFound(reply);
+    return reply
+      .header("Cache-Control", "private, max-age=300")
+      .header("Content-Security-Policy", "default-src 'none'")
+      .type(row.kind === "text" ? "text/plain; charset=utf-8" : row.content_type)
+      .send(data);
+  };
+  app.get<{ Params: { id: string } }>(`${A}/evidence/:id`, async (request, reply) => {
+    if (!EVIDENCE_ID_RE.test(request.params.id)) return notFound(reply);
+    const [row] = await sql`SELECT evidence_id, kind, content_type, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
+    return row ? sendEvidence(reply, row, sql) : notFound(reply);
+  });
+
+  app.get(`${A}/settings`, async (_request, reply) => {
+    const s = await readSettings(sql);
+    return reply.send({ settings: s, resolutions: RESOLUTIONS, store: deps.evidence.kind });
+  });
+  app.post(`${A}/settings`, async (request, reply) => {
+    const p = settingsInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid settings.", p.error.flatten());
+    const s = p.data;
+    await sql.begin(async (tx) => {
+      await tx`UPDATE readiness.settings SET evidence_enabled = ${s.enabled}, evidence_resolution = ${s.resolution}, evidence_failures_only = ${s.failures_only},
+               updated_at = now(), updated_by = ${adapter.adminName(request)} WHERE id`;
+      await audit(tx, adminActor(request), "settings.evidence", null, s);
+    });
+    return reply.send({ settings: await readSettings(sql), resolutions: RESOLUTIONS, store: deps.evidence.kind });
+  });
+
+  app.get(`${A}/agents`, async (_request, reply) => {
+    const agents = await sql`SELECT agent_id, name, kind, mode, execution, status, note FROM readiness.agents ORDER BY status, agent_id`;
+    const plans = await sql`SELECT plan_id, name, limits, is_default FROM readiness.plans ORDER BY plan_id`;
+    return reply.send({ agents, plans });
+  });
+
+  app.get(`${A}/runner-tokens`, async (_request, reply) => {
+    const tokens = await sql`SELECT token_id, name, display, created_by, created_at, last_used_at, revoked_at FROM readiness.runner_tokens ORDER BY created_at DESC`;
+    return reply.send({ tokens });
+  });
+  app.post(`${A}/runner-tokens`, async (request, reply) => {
+    const name = String((request.body as { name?: unknown } | undefined)?.name ?? "").trim().slice(0, 80);
+    if (!name) return bad(reply, "Give the token a name, e.g. \"claude-code on Yoav's Mac\".");
+    const t = newRunnerToken();
+    const [row] = await sql.begin(async (tx) => {
+      const r = await tx`INSERT INTO readiness.runner_tokens (name, token_hash, display, created_by) VALUES (${name}, ${t.hash}, ${t.display}, ${adapter.adminName(request)})
+                         RETURNING token_id, name, display, created_at`;
+      await audit(tx, adminActor(request), "runner_token.created", null, { name });
+      return r;
+    });
+    return reply.status(201).send({ token: row, value: t.value });
+  });
+  app.post<{ Params: { id: string } }>(`${A}/runner-tokens/:id/revoke`, async (request, reply) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) return notFound(reply);
+    const r = await sql`UPDATE readiness.runner_tokens SET revoked_at = now() WHERE token_id = ${request.params.id} AND revoked_at IS NULL RETURNING name`;
+    if (!r.length) return notFound(reply);
+    await audit(sql, adminActor(request), "runner_token.revoked", null, { name: r[0]!.name });
+    return reply.send({ ok: true });
+  });
+
+  app.get(`${A}/requests`, async (_request, reply) => {
+    const requests = await sql`SELECT request_id, host, merchant_id, agent_id, depth, note, requested_by, status, run_id, created_at FROM readiness.requests ORDER BY created_at DESC LIMIT 200`;
+    return reply.send({ requests });
+  });
+  app.post(`${A}/requests`, async (request, reply) => {
+    const p = requestInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid request.", p.error.flatten());
+    const merchantId = await adapter.resolveMerchantForHost(p.data.host);
+    const [row] = await sql`INSERT INTO readiness.requests (host, merchant_id, agent_id, depth, note, requested_by)
+                            VALUES (${p.data.host}, ${merchantId}, ${p.data.agent_id}, ${p.data.depth}, ${p.data.note ?? null}, ${adminActor(request)}) RETURNING *`;
+    await audit(sql, adminActor(request), "request.created", merchantId, { host: p.data.host });
+    return reply.status(201).send({ request: row });
+  });
+  app.post<{ Params: { id: string } }>(`${A}/requests/:id/cancel`, async (request, reply) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) return notFound(reply);
+    const r = await sql`UPDATE readiness.requests SET status = 'cancelled' WHERE request_id = ${request.params.id} AND status IN ('queued', 'running') RETURNING 1`;
+    return r.length ? reply.send({ ok: true }) : conflict(reply, "Only a queued or running request can be cancelled.");
+  });
+
+  // ------------------------------------------------------------------ merchant (/m/api, own verified hosts only)
+
+  const M = "/m/api/readiness";
+  const session = (r: FastifyRequest) => adapter.merchantSession(r);
+  const scoped = <T>(r: FastifyRequest, fn: (tx: Tx, merchantId: string) => Promise<T>) => {
+    const s = session(r)!;
+    return adapter.withMerchant(s.merchantId, (tx) => fn(tx, s.merchantId));
+  };
+  const monthStart = () => { const d = new Date(); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)); };
+
+  app.get(`${M}/overview`, async (request, reply) => {
+    if (!session(request)) return reply.status(401).send({ error: { code: "unauthenticated", message: "Sign in required" } });
+    const hosts = await adapter.merchantHosts(session(request)!.merchantId);
+    const out = await scoped(request, async (tx, merchantId) => {
+      const sites = await latestPerHost(tx, { merchantId });
+      const requests = await tx`SELECT request_id, host, agent_id, depth, status, run_id, created_at FROM readiness.requests ORDER BY created_at DESC LIMIT 20`;
+      const [ent] = await tx<any[]>`SELECT plan_id, overrides FROM readiness.entitlements WHERE merchant_id = ${merchantId}`;
+      const [plan] = ent
+        ? await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE plan_id = ${ent.plan_id}`
+        : await tx<any[]>`SELECT plan_id, name, limits FROM readiness.plans WHERE is_default`;
+      const [usage] = await tx<{ used: number }[]>`SELECT count(*)::int AS used FROM readiness.requests WHERE created_at >= ${monthStart()} AND status <> 'cancelled'`;
+      const used = usage?.used ?? 0;
+      return { sites, requests, plan: plan ? { ...plan, limits: { ...plan.limits, ...(ent?.overrides ?? {}) }, used_this_month: used } : null };
+    });
+    return reply.send({ verified_hosts: hosts, ...out });
+  });
+
+  app.get(`${M}/runs`, async (request, reply) => {
+    const runs = await scoped(request, (tx) => tx`SELECT ${RUN_LIST_COLUMNS(tx)} FROM readiness.runs WHERE status = 'completed' ORDER BY completed_at DESC LIMIT 200`);
+    return reply.send({ runs });
+  });
+
+  app.get<{ Params: { id: string } }>(`${M}/runs/:id`, async (request, reply) => {
+    if (!RUN_ID_RE.test(request.params.id)) return notFound(reply);
+    const detail = await scoped(request, (tx) => runDetail(tx, request.params.id));
+    if (!detail || detail.run.status !== "completed") return notFound(reply);
+    // Who ran it internally (operator, token) stays internal.
+    const { operator, ...run } = detail.run;
+    return reply.send({ ...detail, run });
+  });
+
+  app.get<{ Params: { id: string } }>(`${M}/evidence/:id`, async (request, reply) => {
+    if (!EVIDENCE_ID_RE.test(request.params.id)) return notFound(reply);
+    return scoped(request, async (tx) => {
+      const [row] = await tx`SELECT evidence_id, kind, content_type, storage_key FROM readiness.evidence WHERE evidence_id = ${request.params.id}`;
+      return row ? sendEvidence(reply, row, tx) : notFound(reply);
+    });
+  });
+
+  app.post(`${M}/requests`, async (request, reply) => {
+    const s = session(request)!;
+    if (s.role === "analyst") return reply.status(403).send({ error: { code: "forbidden", message: "Needs the developer role." } });
+    const p = requestInput.safeParse(request.body ?? {});
+    if (!p.success) return bad(reply, "Invalid request.", p.error.flatten());
+    const hosts = await adapter.merchantHosts(s.merchantId);
+    const ok = hosts.some((h) => h === p.data.host || `www.${h}` === p.data.host || h === `www.${p.data.host}`);
+    if (!ok) return bad(reply, "You can request scans of your verified domains only. Verify a domain in Settings → Domains first.");
+    const out = await scoped(request, async (tx, merchantId) => {
+      const [ent] = await tx<any[]>`SELECT plan_id, overrides FROM readiness.entitlements WHERE merchant_id = ${merchantId}`;
+      const [plan] = ent
+        ? await tx<any[]>`SELECT limits FROM readiness.plans WHERE plan_id = ${ent.plan_id}`
+        : await tx<any[]>`SELECT limits FROM readiness.plans WHERE is_default`;
+      const limits = { ...(plan?.limits ?? {}), ...(ent?.overrides ?? {}) };
+      const [usage] = await tx<{ used: number }[]>`SELECT count(*)::int AS used FROM readiness.requests WHERE created_at >= ${monthStart()} AND status <> 'cancelled'`;
+      const used = usage?.used ?? 0;
+      if (typeof limits.scan_requests_per_month === "number" && used >= limits.scan_requests_per_month) return { limited: limits.scan_requests_per_month as number };
+      if (Array.isArray(limits.agents) && !limits.agents.includes(p.data.agent_id)) return { agentNotAllowed: true };
+      const [open] = await tx`SELECT 1 FROM readiness.requests WHERE host = ${p.data.host} AND status IN ('queued', 'running')`;
+      if (open) return { duplicate: true };
+      const [row] = await tx`INSERT INTO readiness.requests (host, merchant_id, agent_id, depth, note, requested_by)
+                             VALUES (${p.data.host}, ${merchantId}, ${p.data.agent_id}, ${p.data.depth}, ${p.data.note ?? null}, ${`user:${s.email}`})
+                             RETURNING request_id, host, agent_id, depth, status, created_at`;
+      await audit(tx, `user:${s.email}`, "request.created", merchantId, { host: p.data.host });
+      return { row };
+    });
+    if ("limited" in out) return reply.status(429).send({ error: { code: "plan_limit", message: `Your plan allows ${out.limited} scan requests a month.` } });
+    if ("agentNotAllowed" in out) return reply.status(403).send({ error: { code: "plan_limit", message: "Your plan doesn't include that agent." } });
+    if ("duplicate" in out) return conflict(reply, "A scan of this site is already queued.");
+    return reply.status(201).send({ request: out.row });
+  });
+}
