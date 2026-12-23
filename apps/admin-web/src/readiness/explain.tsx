@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CategoryGuide, EvidenceRow, Finding, Journey, Rubric, Score, ScoreItem } from "./api.js";
+import type { CategoryGuide, EvidenceRow, Finding, FixItem, Journey, Rubric, Score, ScoreItem } from "./api.js";
 
 /**
  * The merchant's view of a report: where agents drop out of the purchase funnel, what to fix first
@@ -198,7 +198,7 @@ function CategoryRow({ c, g, findings, open, onToggle }: { c: Score["categories"
           {g && (
             <>
               <p style={{ margin: "0 0 .35rem" }}><strong>What we check:</strong> {g.what}</p>
-              <p style={{ margin: "0 0 .75rem" }}><strong>Why it matters for checkout:</strong> {g.why}</p>
+              <p style={{ margin: "0 0 .75rem" }}><strong>Why it matters:</strong> {g.why}</p>
             </>
           )}
           <p style={{ margin: "0 0 .4rem" }}><strong>How this score was calculated:</strong> {c.score != null && howCalculated(items, c.score, c.uncapped)}</p>
@@ -224,7 +224,8 @@ function CategoryRow({ c, g, findings, open, onToggle }: { c: Score["categories"
   );
 }
 
-export function CategoryBreakdown({ score, rubric, findings }: { score: Score; rubric?: Rubric; findings: Finding[] }) {
+export function CategoryBreakdown({ score, rubric, findings, fixes = [] }: { score: Score; rubric?: Rubric; findings: Finding[]; fixes?: FixItem[] }) {
+  const zeroPoint = (id: string) => (score.info_only ?? []).map((i) => ({ i, f: findings[i] })).filter((x) => x.f?.category === id);
   const [open, setOpen] = useState<string | null>(null);
   const guide = (id: string) => rubric?.categories.find((c) => c.id === id);
   const relevant = score.categories.filter((c) => c.weight > 0 || c.findings > 0);
@@ -243,7 +244,20 @@ export function CategoryBreakdown({ score, rubric, findings }: { score: Score; r
           <strong className="small">Not checked in this scan</strong>
           <p className="small muted" style={{ margin: ".25rem 0 0" }}>These don't count toward the score until a scan covers them.</p>
           <ul className="small" style={{ margin: ".4rem 0 0", paddingLeft: "1.1rem" }}>
-            {untested.map((c) => { const g = guide(c.id); return <li key={c.id}><strong>{g?.label ?? c.name}</strong>: {g?.what ?? g?.question}</li>; })}
+            {untested.map((c) => {
+              const g = guide(c.id);
+              const zp = zeroPoint(c.id);
+              return (
+                <li key={c.id} style={{ marginBottom: ".35rem" }}>
+                  <strong>{g?.label ?? c.name}</strong>: {g?.what ?? g?.question}
+                  {zp.map(({ i, f }) => (
+                    <span key={i} style={{ display: "block", marginTop: ".15rem" }}>
+                      We saw: {f!.actual} <span className="muted">(0 points)</span>. {fixes.find((x) => x.finding === i)?.why ?? ""}
+                    </span>
+                  ))}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

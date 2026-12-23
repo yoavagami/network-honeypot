@@ -1,8 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
+import { InfoTip } from "./infotip.js";
+export { InfoTip };
 import { useNavigate } from "react-router-dom";
 import { CategoryBreakdown, FixFirst, HowScoringWorks, JourneyFunnel } from "./explain.js";
 import { FixWithAI, can } from "./fixWithAi.js";
-import type { DeleteResult, Entitlements, EvidenceRow, Finding, FixEvent, FixPrompt, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
+import { HeadlineCard } from "./scoreExplain.js";
+import type { DeleteResult, Entitlements, EvidenceRow, Finding, FixEvent, FixItem, FixPrompt, Journey, Rubric, RunDetail, RunRow, Score, Severity } from "./api.js";
 
 /** Shared readiness views: the admin and merchant pages show the same report, from different APIs. */
 
@@ -17,49 +20,6 @@ const PROTOCOL_INFO: Record<string, { name: string; help: string }> = {
   verified: { name: "Verified", help: "An agent completed a purchase through the protocol." },
 };
 const PROTOCOL_INTRO = "Agent checkout protocol (UCP / ACP): a direct machine path to buy, without clicking through pages.";
-
-/**
- * A label with an explanation that opens on click or tap (and Enter/Space), closes on Escape or a click
- * elsewhere. Unlike a title tooltip it works on touch and keyboard, and it never triggers a row link.
- */
-export function InfoTip({ label, children, width = 300 }: { label: ReactNode; children: ReactNode; width?: number }) {
-  // Fixed to the viewport, so panels that scroll sideways (tables) don't clip it.
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const ref = useRef<HTMLSpanElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const open = pos !== null;
-  const place = () => {
-    const r = btn.current?.getBoundingClientRect();
-    if (!r) return;
-    const w = Math.min(width, window.innerWidth - 16);
-    setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) });
-  };
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) { setPos(null); if (e instanceof KeyboardEvent) btn.current?.focus(); }
-    };
-    const hide = () => setPos(null);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    window.addEventListener("scroll", hide, true);
-    window.addEventListener("resize", hide);
-    return () => {
-      document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close);
-      window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide);
-    };
-  }, [open]);
-  return (
-    <span className="infotip" ref={ref}>
-      <button type="button" ref={btn} className="infotip-trigger" aria-expanded={open} aria-controls={id}
-        onClick={(e) => { e.stopPropagation(); open ? setPos(null) : place(); }}>
-        {label}<span className="infotip-icon" aria-hidden="true">i</span>
-      </button>
-      {pos && <span id={id} role="note" className="infotip-pop" style={{ width: Math.min(width, window.innerWidth - 16), top: pos.top, left: pos.left }}>{children}</span>}
-    </span>
-  );
-}
 
 /** Every value, weakest to strongest, with the current one marked: the explanation behind the protocol column. */
 function ProtocolExplainer({ level }: { level?: string }) {
@@ -204,27 +164,30 @@ export function RunStatus({ r }: { r: Pick<RunRow, "status" | "beta" | "error"> 
   );
 }
 
-/** The two headline questions: can AI engines find the products, can an agent buy. */
-export function FoundBought({ score }: { score: Score }) {
+/** The two headline questions, each card opening its explanation on hover or click. */
+export function FoundBought({ score, rubric, findings, fixes }: { score: Score; rubric?: Rubric; findings: Finding[]; fixes: FixItem[] }) {
   if (!score.found || !score.bought) return null;
-  const card = (g: NonNullable<Score["found"]>) => (
-    <div className="stat-card" title={g.caps.join(" · ") || undefined}>
-      <div className="label">{g.label}</div>
-      <div className="value"><ScoreNumber value={g.score} /><span className="muted small"> / 100</span></div>
-      <div className="small muted" style={{ marginTop: ".25rem" }}>{g.question}</div>
-      {g.caps.length > 0 && <div className="small" style={{ color: "var(--high)", marginTop: ".25rem" }}>Capped: {g.caps.join(" · ")}</div>}
+  return (
+    <div className="stat-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+      <HeadlineCard g={score.bought} score={score} rubric={rubric} findings={findings} fixes={fixes} />
+      <HeadlineCard g={score.found} score={score} rubric={rubric} findings={findings} fixes={fixes} />
     </div>
   );
-  return <div className="stat-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>{card(score.bought)}{card(score.found)}</div>;
 }
 
 /** Header cards: Found and Bought (when the plan shows them), then overall, web door, protocol door, confidence. */
-export function ScoreSummary({ score, entitlements }: { score: Score; entitlements?: Entitlements }) {
+export function ScoreSummary({ score, entitlements, rubric, findings = [], fixes = [] }: {
+  score: Score; entitlements?: Entitlements; rubric?: Rubric; findings?: Finding[]; fixes?: FixItem[];
+}) {
   return (
     <>
-      {can(entitlements, "found_bought_scores") && <FoundBought score={score} />}
+      {can(entitlements, "found_bought_scores") && <FoundBought score={score} rubric={rubric} findings={findings} fixes={fixes} />}
       <div className="stat-grid">
-        <div className="stat-card"><div className="label">Agent readiness</div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
+        <div className="stat-card"><div className="label"><InfoTip label="Agent readiness" width={320}>
+          <strong>Agent readiness: {score.overall ?? "–"}/100</strong>
+          <span style={{ display: "block", marginTop: ".3rem" }}>All categories together, weighted for an online shop (getting in and checkout weigh most). Bought and Found split the same evidence into the two questions a merchant asks.</span>
+          <span className="muted" style={{ display: "block", marginTop: ".3rem" }}>Each category is explained under Score breakdown below.</span>
+        </InfoTip></div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
         <div className="stat-card"><div className="label" title="How far a browser-based AI agent got in your shop">How far agents get</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
         <div className="stat-card"><div className="label">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}><ProtocolLabel level={score.protocol_level} /></div></div>
         <div className="stat-card"><div className="label">Confidence</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.confidence} <span className="muted small">· {Math.round(score.coverage * 100)}% coverage</span></div></div>
@@ -371,7 +334,7 @@ export function RunReport({ detail, evidenceUrl, admin, onDeleteImages, buildFix
       </p>
       {run.status === "failed" && <div className="banner error">The run failed: {run.error}</div>}
       {result?.summary && <p>{result.summary}</p>}
-      {run.score && <ScoreSummary score={run.score} entitlements={detail.entitlements} />}
+      {run.score && <ScoreSummary score={run.score} entitlements={detail.entitlements} rubric={detail.rubric} findings={result?.findings ?? []} fixes={detail.fixes ?? []} />}
       {result && <JourneyFunnel journeys={result.journeys} />}
       {result && run.score && explained && detail.fixes && buildFixPrompt && can(detail.entitlements, "fix_with_ai")
         ? <FixWithAI fixes={detail.fixes} findings={result.findings} score={run.score} rubric={detail.rubric} evidence={evidence} url={evidenceUrl}
@@ -379,7 +342,7 @@ export function RunReport({ detail, evidenceUrl, admin, onDeleteImages, buildFix
         : result && run.score && explained
         ? <FixFirst findings={result.findings} score={run.score} rubric={detail.rubric} evidence={evidence} url={evidenceUrl} />
         : result && <Findings findings={result.findings} evidence={evidence} url={evidenceUrl} />}
-      {run.score && (explained ? <CategoryBreakdown score={run.score} rubric={detail.rubric} findings={result?.findings ?? []} /> : <CategoryTable score={run.score} />)}
+      {run.score && (explained ? <CategoryBreakdown score={run.score} rubric={detail.rubric} findings={result?.findings ?? []} fixes={detail.fixes ?? []} /> : <CategoryTable score={run.score} />)}
       {result && (result.journeys.length > 1 || result.journeys.some((j) => j.evidence.length > 0)) && <Journeys journeys={result.journeys} evidence={evidence} url={evidenceUrl} />}
       <ScreenshotsPanel evidence={evidence} url={evidenceUrl} onDelete={onDeleteImages} />
       {run.score && explained && <HowScoringWorks score={run.score} rubric={detail.rubric} />}

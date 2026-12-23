@@ -7,9 +7,10 @@ import type { CategoryId, CheckResult, JourneyOutcome, Severity } from "./schema
  *
  * 0.3: two headline questions, Found and Bought (GROUPS); access and checkout weigh more, protocols and
  * offer data a little less; agent files with no measured effect on agents (INFO_ONLY) score 0 points.
- * Evidence: reports/Agent commerce optimization landscape.md.
+ * Evidence: docs/agent-commerce/research/2026-12-23-landscape.md.
+ * 0.3.1: a missing robots.txt is worth 0 points (it means "everything allowed"), see ZERO_POINT_CHECKS.
  */
-export const RUBRIC_VERSION = "0.3";
+export const RUBRIC_VERSION = "0.3.1";
 
 /**
  * A category as merchants see it: a plain name, what we check, and why it matters for checkout.
@@ -36,9 +37,9 @@ export const CATEGORIES: CategoryDef[] = [
   },
   {
     id: "B", name: "Discoverability", label: "Being found", stage: "discovery",
-    question: "Can agents find your shop and products?",
-    what: "Sitemap, robots.txt, llms.txt and other signals agents use to find your product pages.",
-    why: "Agents start from search and feeds. Products they can't find never make the shortlist.",
+    question: "Can AI shopping engines reach and follow links to your products?",
+    what: "Whether crawlers can reach your product pages by following links in the plain HTML, whether robots rules block AI agents, and whether a sitemap lists your products. A missing robots.txt is fine: it means everything is allowed. llms.txt doesn't count.",
+    why: "AI shopping engines (ChatGPT search, Google AI Mode, Perplexity) find products by crawling, without clicking around. Products they can't reach never make the shortlist. An agent sent straight to your shop doesn't need this, which is why Bought can be high while Found is low.",
   },
   {
     id: "C", name: "Content & offer integrity", label: "Product & offer data", stage: "product",
@@ -112,9 +113,23 @@ export const INFO_ONLY_TOPICS = [
   "llms", "llms_txt", "wellknown", "well_known", "mcp", "webmcp", "nlweb", "a2a", "agent_card", "agents_json",
   "auth_md", "skills", "markdown", "ai_plugin",
 ] as const;
+/**
+ * Single checks that are good practice but don't change what agents can do, with the reason shown to
+ * merchants. Also worth 0 points.
+ */
+export const ZERO_POINT_CHECKS: Record<string, string> = {
+  "B.robots.missing": "A missing robots.txt means every crawler is allowed (RFC 9309), so it doesn't stop agents. Adding one is still useful to point crawlers at your sitemap.",
+};
+const AGENT_FILE_REASON = "No measured effect on AI agents yet: our logs and public studies show agents rarely fetch these files.";
+
 export function isInfoOnly(checkId: string): boolean {
   const topic = checkId.split(".")[1] ?? "";
-  return (INFO_ONLY_TOPICS as readonly string[]).includes(topic);
+  return checkId in ZERO_POINT_CHECKS || (INFO_ONLY_TOPICS as readonly string[]).includes(topic);
+}
+/** Why a check counts for 0 points, or null when it counts. */
+export function infoReason(checkId: string): string | null {
+  if (checkId in ZERO_POINT_CHECKS) return ZERO_POINT_CHECKS[checkId]!;
+  return isInfoOnly(checkId) ? AGENT_FILE_REASON : null;
 }
 
 export function weightFamily(archetype: string): keyof typeof WEIGHTS {
