@@ -1,0 +1,666 @@
+[
+ {
+  "site": "www.allbirds.com",
+  "archetype": "commerce/dtc (Shopify)",
+  "task": "Find Men's Tree Runner, size 10, add to cart, reach checkout",
+  "journey": {
+   "outcome": "reached_checkout",
+   "steps": 6,
+   "stop_reason": "checkout form reached (stop boundary)",
+   "blockers": []
+  },
+  "level": "L4 (UI) + protocol path declared (UCP)",
+  "findings": [
+   {
+    "check_id": "A.access.open",
+    "category": "A",
+    "severity": "info",
+    "result": "pass",
+    "url": "/",
+    "test_performed": "GET / as browser, Claude-User and identified-bot UA",
+    "expected": "200 for all",
+    "actual": "200 for all, same content",
+    "impact": "Agents get in",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "F.ucp.profile",
+    "category": "F",
+    "severity": "info",
+    "result": "pass",
+    "url": "/.well-known/ucp",
+    "test_performed": "Fetch UCP profile",
+    "expected": "Valid profile",
+    "actual": "UCP 2026-08-25 via Shopify",
+    "impact": "Agent checkout possible in Google AI Mode/Gemini without the UI",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "C.offer.currency_matches_visible",
+    "category": "C",
+    "severity": "critical",
+    "result": "fail",
+    "url": "/products/mens-tree-runner-nz",
+    "test_performed": "Compare JSON-LD Offer with rendered price",
+    "expected": "Same price and currency as shown to the shopper",
+    "actual": "JSON-LD: 95 USD; page: \u20ac95,95 (NL visitor); free-shipping banner says 'over $100' while cart says 'spend \u20ac4 more'",
+    "impact": "An agent quoting structured data gives the wrong currency/price and wrong free-shipping threshold",
+    "recommendation": "Emit Offer per market (priceCurrency = presentment currency), or omit price from JSON-LD for non-default markets; localize the shipping banner",
+    "confidence": 0.9,
+    "conversion_lever": "price trust"
+   },
+   {
+    "check_id": "D.a11y.duplicate_cta",
+    "category": "D",
+    "severity": "minor",
+    "result": "partial",
+    "url": "/products/mens-tree-runner-nz",
+    "test_performed": "Accessibility tree: buttons named 'Add to Cart'",
+    "expected": "One primary CTA per product",
+    "actual": "14 'Add to Cart' buttons (quick-adds in carousels), 7 unlabeled buttons",
+    "impact": "Agents reading the AX tree can add the wrong product",
+    "recommendation": "Give quick-add buttons product-specific names ('Add Wool Runner to cart') or aria-hidden off-screen carousels",
+    "confidence": 0.8,
+    "conversion_lever": "add-to-cart accuracy"
+   },
+   {
+    "check_id": "G.cart.threshold_upsell",
+    "category": "G",
+    "severity": "info",
+    "result": "pass",
+    "url": "cart drawer",
+    "test_performed": "Read cart drawer",
+    "expected": "Clear total and free-shipping progress",
+    "actual": "'Spend \u20ac4 more to earn free shipping' + socks \u20ac13 recommended",
+    "impact": "Good AOV lever; agents can act on it only if it is text",
+    "recommendation": "Keep threshold as plain text and expose it in JSON (UCP fulfillment extension)",
+    "confidence": 0.8,
+    "conversion_lever": "AOV"
+   },
+   {
+    "check_id": "G.checkout.guest",
+    "category": "G",
+    "severity": "info",
+    "result": "pass",
+    "url": "/checkouts/\u2026",
+    "test_performed": "Proceed to checkout",
+    "expected": "Guest checkout, correct country",
+    "actual": "Guest checkout, country prefilled NL; marketing opt-in pre-checked; shipping cost hidden until address",
+    "impact": "Agent may opt the user into email marketing; agent cannot state total before entering address",
+    "recommendation": "Uncheck marketing by default; show shipping estimate by country before address",
+    "confidence": 0.85,
+    "conversion_lever": "checkout completion"
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 200,
+    "agent": 200,
+    "bot": 200
+   },
+   "robots_ai_agents": [],
+   "llms_txt": true,
+   "ucp": true,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ },
+ {
+  "site": "www.target.com",
+  "archetype": "commerce/big-box",
+  "task": "Find AA batteries 12-pack, add to cart, reach checkout",
+  "journey": {
+   "outcome": "blocked_at_entry",
+   "steps": 1,
+   "stop_reason": "'Press & hold' human verification on the homepage in a real Chrome driven by an agent extension; not bypassed by policy",
+   "blockers": [
+    "bot_challenge_homepage"
+   ]
+  },
+  "level": "L0 for browser agents",
+  "findings": [
+   {
+    "check_id": "A.access.browser_agent",
+    "category": "A",
+    "severity": "critical",
+    "result": "fail",
+    "url": "/",
+    "test_performed": "Load home in real Chrome via agent extension",
+    "expected": "Page loads, or verified agents allowed",
+    "actual": "PerimeterX/HUMAN 'press & hold' challenge before any content",
+    "impact": "Every browser agent (Claude in Chrome, Comet, ChatGPT agent) loses the sale at the front door",
+    "recommendation": "Allow verified agents (Web Bot Auth signatures, published IP ranges) and challenge only unverified automation; measure with uHoney verdicts",
+    "confidence": 0.85,
+    "conversion_lever": "traffic \u2192 session"
+   },
+   {
+    "check_id": "A.policy.consistency",
+    "category": "A",
+    "severity": "major",
+    "result": "fail",
+    "url": "/robots.txt,/llms.txt",
+    "test_performed": "Compare stated policy with behavior",
+    "expected": "Policy and WAF agree",
+    "actual": "robots allows, llms.txt invites assistants, WAF challenges",
+    "impact": "Mixed signals; assistants recommend Target but cannot transact",
+    "recommendation": "Align WAF rules with the published policy",
+    "confidence": 0.8,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "D.render.ua_variance",
+    "category": "D",
+    "severity": "minor",
+    "result": "partial",
+    "url": "/",
+    "test_performed": "Compare SSR text across user agents",
+    "expected": "Same content for all",
+    "actual": "Browser UA: 470 words; Claude-User UA: 2,206 words",
+    "impact": "Content differs by UA (possible prerender for bots) \u2014 fine if identical in substance, a cloaking risk if not",
+    "recommendation": "Make the prerender identical to the human page",
+    "confidence": 0.6,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "F.machine.none",
+    "category": "F",
+    "severity": "major",
+    "result": "fail",
+    "url": "/.well-known/ucp",
+    "test_performed": "Look for protocol path",
+    "expected": "UCP/ACP or API for agents",
+    "actual": "No UCP; no public API spec (Ora: same)",
+    "impact": "No alternative door when the UI door is closed",
+    "recommendation": "Publish UCP profile or join ChatGPT/Gemini checkout programs",
+    "confidence": 0.8,
+    "conversion_lever": "agent checkout"
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 200,
+    "agent": 200,
+    "bot": 200
+   },
+   "robots_ai_agents": [],
+   "llms_txt": true,
+   "ucp": false,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ },
+ {
+  "site": "www.zara.com",
+  "archetype": "commerce/fashion",
+  "task": "Find men's oxford shirt, size M, add to bag, reach checkout",
+  "journey": {
+   "outcome": "reached_checkout_login",
+   "steps": 9,
+   "stop_reason": "redirected to account.zara.com login; guest link available (stop boundary)",
+   "blockers": [
+    "cookie_banner",
+    "location_gate",
+    "search_section_mismatch",
+    "size_hidden_until_add",
+    "basket_link_noop"
+   ]
+  },
+  "level": "L4 via real browser; L0 for non-browser agents; protocol path declared (UCP)",
+  "findings": [
+   {
+    "check_id": "A.access.http_agents",
+    "category": "A",
+    "severity": "critical",
+    "result": "fail",
+    "url": "/",
+    "test_performed": "GET / with Claude-User and identified-bot UA",
+    "expected": "200",
+    "actual": "403 Access Denied (Akamai); browser UA gets an empty JS challenge shell",
+    "impact": "Fetch-based agents (ChatGPT search, Claude web fetch, Perplexity) see nothing",
+    "recommendation": "Allow verified AI user agents to fetch product pages; serve SSR content",
+    "confidence": 0.9,
+    "conversion_lever": "discovery"
+   },
+   {
+    "check_id": "F.ucp.profile",
+    "category": "F",
+    "severity": "info",
+    "result": "pass",
+    "url": "/.well-known/ucp",
+    "test_performed": "Fetch UCP profile",
+    "expected": "Valid profile",
+    "actual": "UCP 2026-04-08, endpoint ecommerce.inditex.com",
+    "impact": "Protocol door open while web door is closed \u2014 Ora scores Zara 7/100 and misses this",
+    "recommendation": "Promote UCP: link it from robots/llms.txt; make sure Google Merchant feed is current",
+    "confidence": 0.85,
+    "conversion_lever": "agent checkout"
+   },
+   {
+    "check_id": "E.search.intent",
+    "category": "E",
+    "severity": "major",
+    "result": "fail",
+    "url": "/nl/en/search",
+    "test_performed": "Search 'oxford shirt men'",
+    "expected": "Men's results",
+    "actual": "Results default to WOMAN section; the word 'men' ignored",
+    "impact": "Agent picks a women's shirt or wastes steps",
+    "recommendation": "Parse gender/category words in queries or default the section from the query",
+    "confidence": 0.9,
+    "conversion_lever": "search \u2192 PDP"
+   },
+   {
+    "check_id": "C.jsonld.missing",
+    "category": "C",
+    "severity": "major",
+    "result": "fail",
+    "url": "/nl/en/\u2026-p03277300.html",
+    "test_performed": "Read JSON-LD on PDP",
+    "expected": "Product + Offer",
+    "actual": "None",
+    "impact": "Agents must scrape price and stock from styled text",
+    "recommendation": "Add Product/Offer/ProductGroup JSON-LD per variant",
+    "confidence": 0.9,
+    "conversion_lever": "price trust"
+   },
+   {
+    "check_id": "E.variant.hidden",
+    "category": "E",
+    "severity": "minor",
+    "result": "partial",
+    "url": "PDP",
+    "test_performed": "Choose size",
+    "expected": "Sizes visible with stock state",
+    "actual": "Sizes appear only after clicking ADD",
+    "impact": "Extra step; agents often think ADD failed",
+    "recommendation": "Show sizes on the page with stock labels",
+    "confidence": 0.7,
+    "conversion_lever": "add-to-cart"
+   },
+   {
+    "check_id": "G.checkout.login_first",
+    "category": "G",
+    "severity": "major",
+    "result": "partial",
+    "url": "/shop/cart \u2192 account.zara.com",
+    "test_performed": "Continue from bag",
+    "expected": "Guest checkout equal to login",
+    "actual": "Login page on another domain; 'Continue as a guest' is a small text link",
+    "impact": "Agents (and people) drop or try to create accounts",
+    "recommendation": "Offer guest checkout as an equal button on the same domain",
+    "confidence": 0.85,
+    "conversion_lever": "checkout completion"
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 200,
+    "agent": 403,
+    "bot": 403
+   },
+   "robots_ai_agents": [],
+   "llms_txt": false,
+   "ucp": true,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ },
+ {
+  "site": "www.etsy.com",
+  "archetype": "marketplace",
+  "task": "Find a personalized leather keychain, choose colour, add to cart, reach checkout",
+  "journey": {
+   "outcome": "blocked_at_add_to_cart",
+   "steps": 8,
+   "stop_reason": "seller made a 'Phone number' free-text field required; not filled (personal data)",
+   "blockers": [
+    "cookie_banner",
+    "listing_opens_new_tab",
+    "select_reset_on_rerender",
+    "required_pii_free_text"
+   ]
+  },
+  "level": "L3 (understandable) \u2014 action blocked by listing-level input",
+  "findings": [
+   {
+    "check_id": "A.access.http_agents",
+    "category": "A",
+    "severity": "critical",
+    "result": "fail",
+    "url": "/",
+    "test_performed": "GET / with any non-browser client",
+    "expected": "200",
+    "actual": "403 for browser, agent and bot UAs from a script (DataDome); real Chrome passes",
+    "impact": "Fetch-based agents can't read listings at all",
+    "recommendation": "Allow verified AI fetchers; Etsy already publishes llms.txt",
+    "confidence": 0.85,
+    "conversion_lever": "discovery"
+   },
+   {
+    "check_id": "C.jsonld.rich",
+    "category": "C",
+    "severity": "info",
+    "result": "pass",
+    "url": "/listing/\u2026",
+    "test_performed": "Read JSON-LD",
+    "expected": "Product + Offer + rating",
+    "actual": "Product, Offer (EUR, InStock), AggregateRating, FAQPage, BreadcrumbList",
+    "impact": "Strong understanding layer",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "E.variant.native_select",
+    "category": "E",
+    "severity": "info",
+    "result": "pass",
+    "url": "/listing/\u2026",
+    "test_performed": "Variant controls",
+    "expected": "Labelled controls with stock state",
+    "actual": "Native <select> with '[Sold out]' and price per option",
+    "impact": "Best practice: agents read stock and price per variant",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": "add-to-cart"
+   },
+   {
+    "check_id": "E.state.rerender",
+    "category": "E",
+    "severity": "minor",
+    "result": "partial",
+    "url": "/listing/\u2026",
+    "test_performed": "Set two variant selects",
+    "expected": "Both values persist",
+    "actual": "Second select reset after the first change re-rendered the form; element references went stale",
+    "impact": "Agents add the wrong variant or fail silently",
+    "recommendation": "Keep form state across re-renders; reflect selection in URL (already done) and the control",
+    "confidence": 0.7,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "G.input.required_pii",
+    "category": "G",
+    "severity": "critical",
+    "result": "fail",
+    "url": "/listing/\u2026",
+    "test_performed": "Add to cart",
+    "expected": "Optional notes optional; personal data collected at checkout",
+    "actual": "'Phone number' free-text field required only after clicking Add to cart; no required marker",
+    "impact": "Agent must invent or leak personal data, or abandon",
+    "recommendation": "Collect phone in checkout (structured, consented); mark required fields before submit",
+    "confidence": 0.9,
+    "conversion_lever": "add-to-cart"
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 403,
+    "agent": 403,
+    "bot": 403
+   },
+   "robots_ai_agents": [],
+   "llms_txt": true,
+   "ucp": false,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ },
+ {
+  "site": "www.ikea.com",
+  "archetype": "commerce/home (large items, location-dependent)",
+  "task": "Find BILLY bookcase white, add to cart, reach checkout",
+  "journey": {
+   "outcome": "reached_checkout",
+   "steps": 7,
+   "stop_reason": "'Choose how to check out' (guest offered as equal button) \u2014 stop boundary",
+   "blockers": [
+    "global_landing_no_shop",
+    "cookie_banner_twice"
+   ]
+  },
+  "level": "L4 (UI) + protocol path declared (UCP)",
+  "findings": [
+   {
+    "check_id": "A.access.ua_allowlist",
+    "category": "A",
+    "severity": "major",
+    "result": "partial",
+    "url": "/",
+    "test_performed": "GET / with Claude-User vs identified-bot UA",
+    "expected": "Verified agents allowed by signature/IP",
+    "actual": "Claude-User UA (unverified string) allowed; honest unknown bot UA gets Cloudflare 403",
+    "impact": "Allow-by-UA-string is spoofable; new honest agents get blocked",
+    "recommendation": "Allow by verification (Web Bot Auth / IP ranges), not by UA string",
+    "confidence": 0.8,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "B.entry.global",
+    "category": "B",
+    "severity": "minor",
+    "result": "partial",
+    "url": "/",
+    "test_performed": "Start at ikea.com",
+    "expected": "Shop reachable from root",
+    "actual": "Root is a corporate page; shop is under /{country}/{lang}/",
+    "impact": "Agents waste steps choosing a market",
+    "recommendation": "Link markets clearly; hreflang + sitemap per market",
+    "confidence": 0.7,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "C.jsonld.good",
+    "category": "C",
+    "severity": "info",
+    "result": "pass",
+    "url": "/nl/en/p/billy-\u2026",
+    "test_performed": "Read JSON-LD",
+    "expected": "Product + Offer",
+    "actual": "Product (EUR 29.99, InStock, dimensions), BreadcrumbList",
+    "impact": "Good",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "C.availability.location",
+    "category": "C",
+    "severity": "minor",
+    "result": "partial",
+    "url": "PDP",
+    "test_performed": "Compare JSON-LD availability with page",
+    "expected": "Availability by delivery area",
+    "actual": "JSON-LD InStock; page says check by postcode",
+    "impact": "Agent may promise stock that isn't deliverable",
+    "recommendation": "Expose availability per store/postcode via UCP fulfillment or offers with areaServed",
+    "confidence": 0.6,
+    "conversion_lever": "delivery promise"
+   },
+   {
+    "check_id": "G.checkout.guest",
+    "category": "G",
+    "severity": "info",
+    "result": "pass",
+    "url": "/shoppingcart",
+    "test_performed": "Continue to checkout",
+    "expected": "Guest equal to login",
+    "actual": "'Continue as guest' equal button; shipping calculated at checkout",
+    "impact": "Good",
+    "recommendation": "Show delivery cost estimate before checkout",
+    "confidence": 0.85,
+    "conversion_lever": "checkout completion"
+   },
+   {
+    "check_id": "F.ucp.profile",
+    "category": "F",
+    "severity": "info",
+    "result": "pass",
+    "url": "/.well-known/ucp",
+    "test_performed": "Fetch UCP profile",
+    "expected": "Valid profile",
+    "actual": "Present with signing keys",
+    "impact": "Protocol path declared",
+    "recommendation": "-",
+    "confidence": 0.7,
+    "conversion_lever": null
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 200,
+    "agent": 200,
+    "bot": 403
+   },
+   "robots_ai_agents": [
+    "Amazonbot"
+   ],
+   "llms_txt": false,
+   "ucp": true,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ },
+ {
+  "site": "uchoco.shop",
+  "archetype": "commerce/small custom (our test merchant)",
+  "task": "(control) see manager run 2026-11-29: 5/5 verified agent purchases",
+  "journey": {
+   "outcome": "completed_purchase (prior run, verified in Stripe)",
+   "steps": null,
+   "stop_reason": "n/a \u2014 authorized merchant",
+   "blockers": [
+    "card_country_defaults_US (prior run)"
+   ]
+  },
+  "level": "L5 via UI; no machine-readable layer",
+  "findings": [
+   {
+    "check_id": "A.access.open",
+    "category": "A",
+    "severity": "info",
+    "result": "pass",
+    "url": "/",
+    "test_performed": "GET / with all UAs",
+    "expected": "200",
+    "actual": "200, SSR content",
+    "impact": "Agents get in",
+    "recommendation": "-",
+    "confidence": 0.9,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "B.robots.missing",
+    "category": "B",
+    "severity": "minor",
+    "result": "fail",
+    "url": "/robots.txt",
+    "test_performed": "Fetch robots and sitemap",
+    "expected": "Present",
+    "actual": "404 robots, no sitemap",
+    "impact": "Discovery by search/assistants weaker",
+    "recommendation": "Add robots.txt with AI agent policy + sitemap",
+    "confidence": 0.95,
+    "conversion_lever": null
+   },
+   {
+    "check_id": "C.jsonld.missing",
+    "category": "C",
+    "severity": "major",
+    "result": "fail",
+    "url": "/products/sea-salt-milk",
+    "test_performed": "Read JSON-LD",
+    "expected": "Product + Offer",
+    "actual": "None",
+    "impact": "Assistants can't quote price/stock reliably",
+    "recommendation": "Add Product/Offer JSON-LD",
+    "confidence": 0.95,
+    "conversion_lever": "price trust"
+   },
+   {
+    "check_id": "G.payment.country_default",
+    "category": "G",
+    "severity": "major",
+    "result": "fail",
+    "url": "/checkout",
+    "test_performed": "Prior real-agent run",
+    "expected": "Card form uses shipping country",
+    "actual": "Stripe element defaulted to US; Comet typed ZIP 12345",
+    "impact": "Payment step failure risk",
+    "recommendation": "Pass shipping country to the Payment Element",
+    "confidence": 0.8,
+    "conversion_lever": "payment completion"
+   }
+  ],
+  "static": {
+   "home_status_by_ua": {
+    "browser": 200,
+    "agent": 200,
+    "bot": 200
+   },
+   "robots_ai_agents": [],
+   "llms_txt": false,
+   "ucp": false,
+   "markdown_negotiation": false,
+   "mcp_json": false
+  },
+  "runner": {
+   "kind": "local",
+   "operator": "claude-code",
+   "agent": "claude-in-chrome (Opus 5.5) + request checks",
+   "profile": "real Chrome, NL, EUR, not signed in",
+   "rubric_version": "0.1-draft"
+  },
+  "scanned_at": "2026-12-23",
+  "depth": "standard (manual, from Claude Code)"
+ }
+]
