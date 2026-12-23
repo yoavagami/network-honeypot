@@ -77,6 +77,40 @@ What the merchant portal shows, and from where:
   `test.uchoco.shop`) is integrated and is where agent runs happen. Running uChoco **locally**, the round
   trip to uhoney.shop is ~0.5–0.65 s, so a 300 ms assess times out and those orders never reach **Orders**.
 
+## Planned: Agent Readiness (not built yet; decided 2026-12-23)
+
+A scan of any website for how well AI agents can find, understand and **buy** from it. It shows in Admin →
+Readiness and, for a merchant's **verified** domains, in the merchant portal. The full plan, including the field
+tests and the API, is `docs/agent-readiness/product-discovery.md` (§0); it may still be on the branch
+`docs/agent-readiness-discovery` until merged.
+
+- **Decisions:**
+  - It's built inside uHoney but must stay separable, so follow the boundaries below.
+  - It starts free (one `free_beta` plan, with entitlements checked server-side from day 1).
+  - It starts with one agent; the agent becomes selectable later, through an agent registry.
+  - **Every run is executed by uHoney** (our runners and accounts), never by the merchant.
+  - Scans are first run from a Claude Code session, on the user's explicit request, and pushed to AWS through the
+    runner protocol.
+- **Module boundaries (keep them):**
+  - `packages/readiness-core` holds the ScanResult schema, rubric and scoring as pure TypeScript, with **no imports
+    from other uHoney packages**.
+  - `packages/readiness-server` is a Fastify plugin. It owns the `/internal/readiness/*` and
+    `/m/api/readiness/*` routes, the `readiness` Postgres schema and its own DB role. Its only foreign reference is
+    an FK-less `merchant_id`.
+  - It reaches uHoney only through an adapter that merchant-api supplies: `resolveMerchantForHost`,
+    `authMerchant`, `authAdmin`, `withTenant`.
+  - admin-api reaches it only over internal HTTP, the same way it reaches merchant-api for the Merchants pages.
+  - UI lives in `apps/admin-web/src/readiness/` and calls only readiness endpoints.
+  - The runner (`apps/readiness-runner`) talks only through the runner protocol, with its own token (`rk_…`).
+  - To separate later: move the plugin into its own service, dump the `readiness` schema to its own database, and
+    implement the adapter over HTTP. Callers don't change.
+- **Rules:**
+  - The server recomputes scores from findings and never trusts a runner's score.
+  - A run is shown to a merchant only if its host is one of that merchant's verified domains.
+  - Scanners stop before payment and never enter personal data or bypass CAPTCHAs on sites we aren't authorized
+    for.
+  - Browser workers never run on the shared honeypot host.
+
 ## Working here
 
 - **Local clones:** `~/yoav/network-honeypot` is an old checkout (40+ commits behind on 2026-12-23).
