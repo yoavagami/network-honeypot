@@ -11,11 +11,18 @@ export interface Finding {
   confidence: number; conversion_lever?: string | null; evidence: string[];
 }
 export interface Journey { key?: string | null; task: string; outcome: string; door?: string | null; steps?: number | null; stop_reason?: string | null; blockers: string[]; evidence: string[] }
-export interface CategoryScore { id: string; name: string; score: number | null; coverage: number; weight: number; findings: number; failed: number; critical: number }
+export interface ScoreItem { source: "finding" | "journey"; ref: number | string; label: string; result: "pass" | "partial" | "fail"; weight: number; value: number }
+export interface CategoryScore {
+  id: string; name: string; score: number | null; coverage: number; weight: number; findings: number; failed: number; critical: number;
+  items?: ScoreItem[]; uncapped?: number | null; points_available?: number;
+}
+export interface CategoryGuide { id: string; name: string; label: string; question: string; what: string; why: string; stage: string; weight: number }
+export interface Rubric { version: string; family: string; categories: CategoryGuide[]; caps: Record<string, number>; levels: string[] }
 export interface Score {
   rubric_version: string; family: string; overall: number | null; web_level: number | null; protocol_level: string;
   categories: CategoryScore[]; coverage: number; confidence: "high" | "medium" | "low"; caps: string[]; blockers: string[];
   counts: { findings: number; failed: number; critical: number; journeys: number };
+  gains?: Array<{ finding: number; check_id: string; category: string; gain: number }>;
 }
 export interface RunRow {
   run_id: string; host: string; merchant_id: string | null; status: "open" | "completed" | "failed"; agent_id: string; runner_kind: string; operator?: string;
@@ -26,6 +33,7 @@ export interface EvidenceRow { evidence_id: string; key: string; kind: "image" |
 export interface RunDetail {
   run: RunRow & { score: Score | null; result: { site: string; summary?: string | null; static?: Record<string, unknown>; journeys: Journey[]; findings: Finding[]; agent: { id: string; model?: string | null }; finished_at?: string | null } | null };
   evidence: EvidenceRow[];
+  rubric?: Rubric;
 }
 export interface EvidenceSettings { enabled: boolean; resolution: "low" | "standard" | "high"; failures_only: boolean; updated_at: string | null; updated_by: string | null }
 export interface ResolutionInfo { max_width: number; quality: number; max_bytes?: number }

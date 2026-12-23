@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { CategoryBreakdown, FixFirst, HowScoringWorks, JourneyFunnel } from "./explain.js";
 import type { DeleteResult, EvidenceRow, Finding, Journey, RunDetail, RunRow, Score, Severity } from "./api.js";
 
 /** Shared readiness views: the admin and merchant pages show the same report, from different APIs. */
 
 export const LEVEL_NAMES: Record<number, string> = {
-  0: "L0 · Blocked", 1: "L1 · Loads", 2: "L2 · Searchable", 3: "L3 · Product reached", 4: "L4 · Checkout reached", 5: "L5 · Purchase completed",
+  0: "Blocked at the door", 1: "Shop loads", 2: "Can search", 3: "Reaches products", 4: "Reaches checkout", 5: "Completes a purchase",
 };
 const PROTOCOL_NAMES: Record<string, string> = { none: "None", declared: "Declared", validated: "Validated", verified: "Verified" };
 const OUTCOME_NAMES: Record<string, string> = {
@@ -91,7 +92,7 @@ export function ScoreNumber({ value, size = "1.6rem" }: { value: number | null |
 export function LevelBadge({ level }: { level: number | null | undefined }) {
   if (level == null) return <span className="muted">–</span>;
   const cls = level >= 4 ? "low" : level >= 3 ? "medium" : level >= 1 ? "high" : "critical";
-  return <span className={`badge ${cls}`} title={LEVEL_NAMES[level]}>L{level}</span>;
+  return <span className={`badge ${cls}`} title={`L${level}`}>{LEVEL_NAMES[level]}</span>;
 }
 
 export function RunStatus({ r }: { r: Pick<RunRow, "status" | "beta" | "error"> }) {
@@ -109,8 +110,8 @@ export function ScoreSummary({ score }: { score: Score }) {
     <>
       <div className="stat-grid">
         <div className="stat-card"><div className="label">Agent readiness</div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
-        <div className="stat-card"><div className="label">Web door (browser agents)</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
-        <div className="stat-card"><div className="label">Protocol door (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}>{PROTOCOL_NAMES[score.protocol_level] ?? score.protocol_level}</div></div>
+        <div className="stat-card"><div className="label" title="How far a browser-based AI agent got in your shop">How far agents get</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
+        <div className="stat-card"><div className="label" title="A direct machine path to buy, without clicking through pages">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}>{PROTOCOL_NAMES[score.protocol_level] ?? score.protocol_level}</div></div>
         <div className="stat-card"><div className="label">Confidence</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.confidence} <span className="muted small">· {Math.round(score.coverage * 100)}% coverage</span></div></div>
       </div>
       {score.caps.length > 0 && (
@@ -242,6 +243,8 @@ export function RunReport({ detail, evidenceUrl, admin, onDeleteImages }: {
 }) {
   const { run, evidence } = detail;
   const result = run.result;
+  // Runs scored with the current rubric come with a full breakdown; older ones fall back to the plain tables.
+  const explained = Boolean(run.score?.gains && run.score.categories.some((c) => c.items));
   return (
     <div>
       <p className="muted small" style={{ marginTop: 0 }}>
@@ -252,10 +255,14 @@ export function RunReport({ detail, evidenceUrl, admin, onDeleteImages }: {
       {run.status === "failed" && <div className="banner error">The run failed: {run.error}</div>}
       {result?.summary && <p>{result.summary}</p>}
       {run.score && <ScoreSummary score={run.score} />}
-      {result && <Findings findings={result.findings} evidence={evidence} url={evidenceUrl} />}
-      {result && <Journeys journeys={result.journeys} evidence={evidence} url={evidenceUrl} />}
+      {result && <JourneyFunnel journeys={result.journeys} />}
+      {result && run.score && explained
+        ? <FixFirst findings={result.findings} score={run.score} rubric={detail.rubric} evidence={evidence} url={evidenceUrl} />
+        : result && <Findings findings={result.findings} evidence={evidence} url={evidenceUrl} />}
+      {run.score && (explained ? <CategoryBreakdown score={run.score} rubric={detail.rubric} findings={result?.findings ?? []} /> : <CategoryTable score={run.score} />)}
+      {result && (result.journeys.length > 1 || result.journeys.some((j) => j.evidence.length > 0)) && <Journeys journeys={result.journeys} evidence={evidence} url={evidenceUrl} />}
       <ScreenshotsPanel evidence={evidence} url={evidenceUrl} onDelete={onDeleteImages} />
-      {run.score && <CategoryTable score={run.score} />}
+      {run.score && explained && <HowScoringWorks score={run.score} rubric={detail.rubric} />}
       {admin && result?.static && Object.keys(result.static).length > 0 && (
         <div className="panel">
           <h2>Static checks</h2>

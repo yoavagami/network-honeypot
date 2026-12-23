@@ -7,17 +7,71 @@ import type { CategoryId, CheckResult, JourneyOutcome, Severity } from "./schema
  */
 export const RUBRIC_VERSION = "0.2";
 
-export interface CategoryDef { id: CategoryId; name: string; question: string }
+/**
+ * A category as merchants see it: a plain name, what we check, and why it matters for checkout.
+ * Shown in the report (click a category); keep it short, concrete and about conversion.
+ */
+export interface CategoryDef {
+  id: CategoryId;
+  name: string;
+  /** Plain-language name for merchants. */
+  label: string;
+  question: string;
+  what: string;
+  why: string;
+  /** Where in the purchase funnel this bites. */
+  stage: "entry" | "discovery" | "product" | "cart" | "checkout" | "whole_journey";
+}
 
 export const CATEGORIES: CategoryDef[] = [
-  { id: "A", name: "Access & policy", question: "Can agents get in, and do verified agents get through bot protection?" },
-  { id: "B", name: "Discoverability", question: "Can agents find the shop and its products?" },
-  { id: "C", name: "Content & offer integrity", question: "Are price, currency, stock, shipping and returns right and machine-readable?" },
-  { id: "D", name: "Technical", question: "Does the site render and stay stable for automated browsers?" },
-  { id: "E", name: "Navigation & search", question: "Can agents search, pick variants and add to cart?" },
-  { id: "F", name: "Machine interfaces", question: "Is there a protocol door (UCP, ACP, feeds)?" },
-  { id: "G", name: "Checkout entry", question: "Can a purchase be started as a guest, with clear costs?" },
-  { id: "T", name: "Trust", question: "Is anything misleading agents or asking them for data they shouldn't give?" },
+  {
+    id: "A", name: "Access & policy", label: "Getting in", stage: "entry",
+    question: "Can AI agents load your shop at all?",
+    what: "Whether agents can open your pages: bot protection and challenges, robots rules for AI agents, and blocks on agent traffic.",
+    why: "An agent blocked at the door never sees a product. The shopper's agent simply buys elsewhere. This is the top of your agent funnel.",
+  },
+  {
+    id: "B", name: "Discoverability", label: "Being found", stage: "discovery",
+    question: "Can agents find your shop and products?",
+    what: "Sitemap, robots.txt, llms.txt and other signals agents use to find your product pages.",
+    why: "Agents start from search and feeds. Products they can't find never make the shortlist.",
+  },
+  {
+    id: "C", name: "Content & offer integrity", label: "Product & offer data", stage: "product",
+    question: "Do agents get the right price, currency, stock, shipping and returns?",
+    what: "Structured product data (JSON-LD) and whether it matches what the page shows: price, currency, availability, shipping and returns.",
+    why: "Agents compare offers on this data. A wrong price or currency means the agent picks another shop, or abandons when the checkout total doesn't match.",
+  },
+  {
+    id: "D", name: "Technical", label: "Page clarity for agents", stage: "whole_journey",
+    question: "Can agents tell which button does what?",
+    what: "Pages render for automated browsers, buttons and fields are labelled, and there are no duplicate or ambiguous controls.",
+    why: "Unlabelled or repeated buttons (say, 14 \"Add to cart\" buttons on one page) make agents click the wrong one and put the wrong item in the cart.",
+  },
+  {
+    id: "E", name: "Navigation & search", label: "Search, product choice & cart", stage: "cart",
+    question: "Can agents search, pick a size or colour, and add to cart?",
+    what: "Site search, variant selection (size, colour) and add to cart, as an agent actually uses them.",
+    why: "This is where intent becomes a cart. Every failure here is a lost add-to-cart.",
+  },
+  {
+    id: "F", name: "Machine interfaces", label: "Agent checkout protocols", stage: "whole_journey",
+    question: "Is there a direct machine path to buy (UCP, ACP, feeds)?",
+    what: "Agent commerce protocols (UCP, ACP), product feeds and other machine interfaces next to the website.",
+    why: "Agents that speak a protocol can buy without clicking through pages: the fastest, most reliable path, and the one agent platforms increasingly prefer.",
+  },
+  {
+    id: "G", name: "Checkout entry", label: "Checkout", stage: "checkout",
+    question: "Can an agent start checkout as a guest, with clear costs?",
+    what: "Guest checkout, total cost (shipping, tax) before payment, and no forced account or unnecessary required fields.",
+    why: "The last step. A forced login, a surprise shipping cost or a required phone number stops agents, and people, just before they pay.",
+  },
+  {
+    id: "T", name: "Trust", label: "Trust & honesty", stage: "whole_journey",
+    question: "Is anything misleading agents or asking for data they shouldn't give?",
+    what: "Pre-ticked opt-ins, hidden costs, and requests for personal data an agent shouldn't hand over.",
+    why: "Agents are told to protect their user. Dark patterns make them stop, or warn the shopper off.",
+  },
 ];
 
 /** Category weights per archetype family. Trust (T) is a gate, not a weight. */

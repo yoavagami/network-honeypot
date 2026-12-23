@@ -68,6 +68,39 @@ describe("scoreScan", () => {
   });
 });
 
+describe("score breakdown", () => {
+  const scan = base({
+    journeys: [{ task: "buy", outcome: "reached_checkout" }],
+    findings: [
+      f("C.price.currency", "critical", "fail"),
+      f("D.cta.duplicate", "minor", "partial"),
+      f("A.open", "info", "pass"),
+    ],
+  }).data!;
+  const s = scoreScan(scan);
+  it("lists the evidence behind each category, journey included", () => {
+    const d = s.categories.find((c) => c.id === "D")!;
+    expect(d.score).toBe(50);
+    expect(d.items).toEqual([{ source: "finding", ref: 1, label: "D.cta.duplicate", result: "partial", weight: 1.6, value: 0.5 }]);
+    const e = s.categories.find((c) => c.id === "E")!;
+    expect(e.findings).toBe(0);
+    expect(e.items).toMatchObject([{ source: "journey", ref: "reached_checkout", result: "pass" }]);
+  });
+  it("ranks fixes by the overall points they add, from a real rescore", () => {
+    expect(s.gains.map((g) => g.check_id)).toEqual(["C.price.currency", "D.cta.duplicate"]);
+    const fixed = scoreScan({ ...scan, findings: scan.findings.map((x, i) => (i === 0 ? { ...x, result: "pass" as const } : x)) });
+    expect(s.gains[0]!.gain).toBe(fixed.overall! - s.overall!);
+    expect(s.categories.find((c) => c.id === "C")!.points_available).toBeGreaterThan(0);
+    expect(s.categories.find((c) => c.id === "A")!.points_available).toBe(0);
+  });
+  it("reports the uncapped score when a cap applies", () => {
+    const capped = scoreScan(base({ findings: [f("C.a", "critical", "fail"), f("C.b", "info", "pass", { weight: 5 }), f("C.c", "info", "pass", { weight: 5 }), f("C.d", "info", "pass", { weight: 5 })] }).data!);
+    const c = capped.categories.find((x) => x.id === "C")!;
+    expect(c.score).toBe(40);
+    expect(c.uncapped).toBeGreaterThan(40);
+  });
+});
+
 describe("evidence", () => {
   const png = (w: number, h: number) => {
     const b = Buffer.alloc(33);
