@@ -1,0 +1,110 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "uchoco.shop",
+  "archetype": "commerce/small custom (our test merchant)",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L5 via UI; no machine-readable layer",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 200,
+      "agent": 200,
+      "bot": 200
+    },
+    "robots_ai_agents": [],
+    "llms_txt": false,
+    "ucp": false,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "(control) see manager run 2026-11-29: 5/5 verified agent purchases",
+      "outcome": "completed_purchase",
+      "door": "browser",
+      "stop_reason": "n/a — authorized merchant",
+      "blockers": [
+        "card_country_defaults_us_prior_run"
+      ],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.open",
+      "category": "A",
+      "severity": "info",
+      "result": "pass",
+      "url": "/",
+      "test_performed": "GET / with all UAs",
+      "expected": "200",
+      "actual": "200, SSR content",
+      "impact": "Agents get in",
+      "recommendation": "",
+      "confidence": 0.9,
+      "evidence": []
+    },
+    {
+      "check_id": "B.robots.missing",
+      "category": "B",
+      "severity": "minor",
+      "result": "fail",
+      "url": "/robots.txt",
+      "test_performed": "Fetch robots and sitemap",
+      "expected": "Present",
+      "actual": "404 robots, no sitemap",
+      "impact": "Discovery by search/assistants weaker",
+      "recommendation": "Add robots.txt with AI agent policy + sitemap",
+      "confidence": 0.95,
+      "evidence": []
+    },
+    {
+      "check_id": "C.jsonld.missing",
+      "category": "C",
+      "severity": "major",
+      "result": "fail",
+      "url": "/products/sea-salt-milk",
+      "test_performed": "Read JSON-LD",
+      "expected": "Product + Offer",
+      "actual": "None",
+      "impact": "Assistants can't quote price/stock reliably",
+      "recommendation": "Add Product/Offer JSON-LD",
+      "confidence": 0.95,
+      "conversion_lever": "price trust",
+      "evidence": []
+    },
+    {
+      "check_id": "G.payment.country_default",
+      "category": "G",
+      "severity": "major",
+      "result": "fail",
+      "url": "/checkout",
+      "test_performed": "Prior real-agent run",
+      "expected": "Card form uses shipping country",
+      "actual": "Stripe element defaulted to US; Comet typed ZIP 12345",
+      "impact": "Payment step failure risk",
+      "recommendation": "Pass shipping country to the Payment Element",
+      "confidence": 0.8,
+      "conversion_lever": "payment completion",
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "none",
+    "acp": "none"
+  },
+  "beta": true
+}

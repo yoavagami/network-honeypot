@@ -1,0 +1,142 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "www.ikea.com",
+  "archetype": "commerce/home (large items, location-dependent)",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L4 (UI) + protocol path declared (UCP)",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 200,
+      "agent": 200,
+      "bot": 403
+    },
+    "robots_ai_agents": [
+      "Amazonbot"
+    ],
+    "llms_txt": false,
+    "ucp": true,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "Find BILLY bookcase white, add to cart, reach checkout",
+      "outcome": "reached_checkout",
+      "door": "browser",
+      "steps": 7,
+      "stop_reason": "'Choose how to check out' (guest offered as equal button) — stop boundary",
+      "blockers": [
+        "global_landing_no_shop",
+        "cookie_banner_twice"
+      ],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.ua_allowlist",
+      "category": "A",
+      "severity": "major",
+      "result": "partial",
+      "url": "/",
+      "test_performed": "GET / with Claude-User vs identified-bot UA",
+      "expected": "Verified agents allowed by signature/IP",
+      "actual": "Claude-User UA (unverified string) allowed; honest unknown bot UA gets Cloudflare 403",
+      "impact": "Allow-by-UA-string is spoofable; new honest agents get blocked",
+      "recommendation": "Allow by verification (Web Bot Auth / IP ranges), not by UA string",
+      "confidence": 0.8,
+      "evidence": []
+    },
+    {
+      "check_id": "B.entry.global",
+      "category": "B",
+      "severity": "minor",
+      "result": "partial",
+      "url": "/",
+      "test_performed": "Start at ikea.com",
+      "expected": "Shop reachable from root",
+      "actual": "Root is a corporate page; shop is under /{country}/{lang}/",
+      "impact": "Agents waste steps choosing a market",
+      "recommendation": "Link markets clearly; hreflang + sitemap per market",
+      "confidence": 0.7,
+      "evidence": []
+    },
+    {
+      "check_id": "C.jsonld.good",
+      "category": "C",
+      "severity": "info",
+      "result": "pass",
+      "url": "/nl/en/p/billy-…",
+      "test_performed": "Read JSON-LD",
+      "expected": "Product + Offer",
+      "actual": "Product (EUR 29.99, InStock, dimensions), BreadcrumbList",
+      "impact": "Good",
+      "recommendation": "",
+      "confidence": 0.9,
+      "evidence": []
+    },
+    {
+      "check_id": "C.availability.location",
+      "category": "C",
+      "severity": "minor",
+      "result": "partial",
+      "url": "PDP",
+      "test_performed": "Compare JSON-LD availability with page",
+      "expected": "Availability by delivery area",
+      "actual": "JSON-LD InStock; page says check by postcode",
+      "impact": "Agent may promise stock that isn't deliverable",
+      "recommendation": "Expose availability per store/postcode via UCP fulfillment or offers with areaServed",
+      "confidence": 0.6,
+      "conversion_lever": "delivery promise",
+      "evidence": []
+    },
+    {
+      "check_id": "G.checkout.guest",
+      "category": "G",
+      "severity": "info",
+      "result": "pass",
+      "url": "/shoppingcart",
+      "test_performed": "Continue to checkout",
+      "expected": "Guest equal to login",
+      "actual": "'Continue as guest' equal button; shipping calculated at checkout",
+      "impact": "Good",
+      "recommendation": "Show delivery cost estimate before checkout",
+      "confidence": 0.85,
+      "conversion_lever": "checkout completion",
+      "evidence": []
+    },
+    {
+      "check_id": "F.ucp.profile",
+      "category": "F",
+      "severity": "info",
+      "result": "pass",
+      "url": "/.well-known/ucp",
+      "test_performed": "Fetch UCP profile",
+      "expected": "Valid profile",
+      "actual": "Present with signing keys",
+      "impact": "Protocol path declared",
+      "recommendation": "",
+      "confidence": 0.7,
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "declared",
+    "acp": "none"
+  },
+  "beta": true
+}

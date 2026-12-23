@@ -6,6 +6,7 @@ import { startWorkers } from "./scoring/worker.js";
 import { dispatchDue } from "./webhooks/dispatcher.js";
 import { configureMl, MlRuntime } from "./ml/runtime.js";
 import { startMl } from "./ml/worker.js";
+import { awsS3, s3EvidenceStore } from "@honeypot/readiness-server";
 
 async function main() {
   const config = loadConfig();
@@ -14,6 +15,10 @@ async function main() {
     app: createMerchantSql(config.appDatabaseUrl, 10),
     admin: createMerchantSql(config.adminDatabaseUrl, 4),
     network: NetworkLookup.fromEnv(),
+    // Agent Readiness screenshots live in S3 only; without a bucket they are refused (docs/agent-readiness/RUNNER.md).
+    readinessImages: config.readiness?.evidenceBucket
+      ? s3EvidenceStore(await awsS3(config.readiness.region), config.readiness.evidenceBucket, config.readiness.evidencePrefix)
+      : null,
   };
   ensureRangesLoaded();
   // ML in shadow: inert unless ML_ENABLED=true (docs/ML.md).

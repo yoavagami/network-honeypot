@@ -48,6 +48,7 @@ const NAV = [
   { to: "/m/visits", label: "Visits" },
   { to: "/m/orders", label: "Orders" },
   { to: "/m/test-runs", label: "Test runs" },
+  { to: "/m/readiness", label: "Agent readiness" },
   { to: "/m/integration", label: "Integration" },
   { to: "/m/settings", label: "Settings" },
 ];

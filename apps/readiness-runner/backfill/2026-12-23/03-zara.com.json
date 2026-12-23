@@ -1,0 +1,147 @@
+{
+  "schema": "readiness.scan_result/1",
+  "site": "www.zara.com",
+  "archetype": "commerce/fashion",
+  "depth": "standard",
+  "agent": {
+    "id": "claude-in-chrome",
+    "model": "claude-opus-5-5"
+  },
+  "runner": {
+    "kind": "local",
+    "operator": "claude-code",
+    "version": "field-test-2026-12-23",
+    "rubric_version": "0.2"
+  },
+  "started_at": "2026-12-23T00:00:00Z",
+  "finished_at": "2026-12-23T00:00:00Z",
+  "summary": "L4 via real browser; L0 for non-browser agents; protocol path declared (UCP)",
+  "static": {
+    "home_status_by_ua": {
+      "browser": 200,
+      "agent": 403,
+      "bot": 403
+    },
+    "robots_ai_agents": [],
+    "llms_txt": false,
+    "ucp": true,
+    "markdown_negotiation": false,
+    "mcp_json": false
+  },
+  "journeys": [
+    {
+      "key": "purchase",
+      "task": "Find men's oxford shirt, size M, add to bag, reach checkout",
+      "outcome": "reached_checkout_login",
+      "door": "browser",
+      "steps": 9,
+      "stop_reason": "redirected to account.zara.com login; guest link available (stop boundary)",
+      "blockers": [
+        "cookie_banner",
+        "location_gate",
+        "search_section_mismatch",
+        "size_hidden_until_add",
+        "basket_link_noop"
+      ],
+      "runs": 1,
+      "evidence": []
+    }
+  ],
+  "findings": [
+    {
+      "check_id": "A.access.http_agents",
+      "category": "A",
+      "severity": "critical",
+      "result": "fail",
+      "url": "/",
+      "test_performed": "GET / with Claude-User and identified-bot UA",
+      "expected": "200",
+      "actual": "403 Access Denied (Akamai); browser UA gets an empty JS challenge shell",
+      "impact": "Fetch-based agents (ChatGPT search, Claude web fetch, Perplexity) see nothing",
+      "recommendation": "Allow verified AI user agents to fetch product pages; serve SSR content",
+      "confidence": 0.9,
+      "conversion_lever": "discovery",
+      "evidence": []
+    },
+    {
+      "check_id": "F.ucp.profile",
+      "category": "F",
+      "severity": "info",
+      "result": "pass",
+      "url": "/.well-known/ucp",
+      "test_performed": "Fetch UCP profile",
+      "expected": "Valid profile",
+      "actual": "UCP 2026-04-08, endpoint ecommerce.inditex.com",
+      "impact": "Protocol door open while web door is closed — Ora scores Zara 7/100 and misses this",
+      "recommendation": "Promote UCP: link it from robots/llms.txt; make sure Google Merchant feed is current",
+      "confidence": 0.85,
+      "conversion_lever": "agent checkout",
+      "evidence": []
+    },
+    {
+      "check_id": "E.search.intent",
+      "category": "E",
+      "severity": "major",
+      "result": "fail",
+      "url": "/nl/en/search",
+      "test_performed": "Search 'oxford shirt men'",
+      "expected": "Men's results",
+      "actual": "Results default to WOMAN section; the word 'men' ignored",
+      "impact": "Agent picks a women's shirt or wastes steps",
+      "recommendation": "Parse gender/category words in queries or default the section from the query",
+      "confidence": 0.9,
+      "conversion_lever": "search → PDP",
+      "evidence": []
+    },
+    {
+      "check_id": "C.jsonld.missing",
+      "category": "C",
+      "severity": "major",
+      "result": "fail",
+      "url": "/nl/en/…-p03277300.html",
+      "test_performed": "Read JSON-LD on PDP",
+      "expected": "Product + Offer",
+      "actual": "None",
+      "impact": "Agents must scrape price and stock from styled text",
+      "recommendation": "Add Product/Offer/ProductGroup JSON-LD per variant",
+      "confidence": 0.9,
+      "conversion_lever": "price trust",
+      "evidence": []
+    },
+    {
+      "check_id": "E.variant.hidden",
+      "category": "E",
+      "severity": "minor",
+      "result": "partial",
+      "url": "PDP",
+      "test_performed": "Choose size",
+      "expected": "Sizes visible with stock state",
+      "actual": "Sizes appear only after clicking ADD",
+      "impact": "Extra step; agents often think ADD failed",
+      "recommendation": "Show sizes on the page with stock labels",
+      "confidence": 0.7,
+      "conversion_lever": "add-to-cart",
+      "evidence": []
+    },
+    {
+      "check_id": "G.checkout.login_first",
+      "category": "G",
+      "severity": "major",
+      "result": "partial",
+      "url": "/shop/cart → account.zara.com",
+      "test_performed": "Continue from bag",
+      "expected": "Guest checkout equal to login",
+      "actual": "Login page on another domain; 'Continue as a guest' is a small text link",
+      "impact": "Agents (and people) drop or try to create accounts",
+      "recommendation": "Offer guest checkout as an equal button on the same domain",
+      "confidence": 0.85,
+      "conversion_lever": "checkout completion",
+      "evidence": []
+    }
+  ],
+  "protocol": {
+    "ucp": "declared",
+    "acp": "none"
+  },
+  "beta": true
+}

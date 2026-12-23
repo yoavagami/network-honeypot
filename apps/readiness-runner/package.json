@@ -1,0 +1,16 @@
+{
+  "name": "@honeypot/readiness-runner",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "readiness": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@honeypot/readiness-core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "tsx": "^4.19.1"
+  }
+}

@@ -34,6 +34,8 @@ export interface MerchantConfig {
   alerts: AlertConfig;
   /** ML model in shadow (docs/ML.md): ML_ENABLED master switch (default off), bundles in ML_MODELS_DIR. */
   ml: { enabled: boolean; modelsDir: string };
+  /** Agent Readiness screenshots in S3 (READINESS_EVIDENCE_BUCKET, else DATASET_BUCKET); unset: screenshots are refused. */
+  readiness?: { evidenceBucket: string | undefined; evidencePrefix: string; region: string };
   /** Test only: allow webhook delivery to private addresses (local mock servers). */
   allowPrivateWebhookTargets: boolean;
 }
@@ -74,6 +76,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): MerchantConfig
       linkUrl: `${trimSlash(env.ADMIN_DASHBOARD_URL ?? dashboardUrl)}/merchants`,
     },
     ml: { enabled: env.ML_ENABLED === "true", modelsDir: env.ML_MODELS_DIR ?? "/models" },
+    readiness: {
+      evidenceBucket: env.READINESS_EVIDENCE_BUCKET || env.DATASET_BUCKET || undefined,
+      evidencePrefix: env.READINESS_EVIDENCE_PREFIX || "readiness-evidence",
+      region: env.READINESS_EVIDENCE_REGION || env.AWS_REGION || "us-east-1",
+    },
     allowPrivateWebhookTargets: false,
   };
 }

@@ -9,6 +9,7 @@ import { overview, listVisits, listOrders, getOrder, type Scope } from "../queri
 import { buildVisitDetail } from "../visitDetail.js";
 import { applyLabOutcomes, labRunsInput, outcomeInput, setOrderOutcome, syncLabRunKinds } from "../outcomes.js";
 import { MERCHANT_LAB_LABEL_RE } from "@honeypot/detection";
+import { RUNNER_PREFIX } from "@honeypot/readiness-server";
 import { ml } from "../ml/runtime.js";
 import { VERSION_RE } from "../ml/bundle.js";
 import { closeLabRun, createLabRun, getLabRun, labRunInput, labRunResultInput, listLabRuns, nextBefore, saveLabRunResult, LAB_RUN_AGENTS } from "../labRuns.js";
@@ -24,6 +25,8 @@ const MERCHANT_RE = /^mer_[0-9A-HJKMNP-TV-Z]{8}$/;
 export function registerInternal(app: FastifyInstance, deps: Deps) {
   app.addHook("onRequest", async (request, reply) => {
     if (!request.url.startsWith("/internal/")) return;
+    // Readiness runners authenticate with their own token (packages/readiness-server).
+    if (request.url.startsWith(RUNNER_PREFIX) && !/\.\.|%2e|%2f/i.test(request.url)) return;
     const token = request.headers["x-internal-token"];
     if (typeof token !== "string" || !safeEqual(token, deps.config.internalToken)) {
       reply.callNotFound();

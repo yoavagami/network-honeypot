@@ -124,6 +124,10 @@ drops its own database):
 MERCHANT_TEST_PG_URL=postgres://postgres@127.0.0.1:5432/postgres pnpm test
 ```
 
+## Agent Readiness
+
+Scans, ingestion over the SSH tunnel, the evidence setting and the S3 policy: see `docs/agent-readiness/RUNNER.md`.
+
 ## Limits and known gaps (v1)
 
 - Rate limits are in-memory per process (fine for one instance; move to Redis before scaling out).
