@@ -7,7 +7,20 @@ import type { DeleteResult, EvidenceRow, Finding, Journey, RunDetail, RunRow, Sc
 export const LEVEL_NAMES: Record<number, string> = {
   0: "Blocked at the door", 1: "Shop loads", 2: "Can search", 3: "Reaches products", 4: "Reaches checkout", 5: "Completes a purchase",
 };
-const PROTOCOL_NAMES: Record<string, string> = { none: "None", declared: "Declared", validated: "Validated", verified: "Verified" };
+/** Agent checkout protocol (UCP / ACP): plain name plus what it means, weakest to strongest. */
+const PROTOCOL_INFO: Record<string, { name: string; help: string }> = {
+  none: { name: "Not offered", help: "No UCP or ACP file: agents can only shop by clicking through the pages." },
+  declared: { name: "Declared, not tested", help: "The site publishes a UCP or ACP file, but we haven't checked that it works." },
+  validated: { name: "Validated", help: "The protocol file is well-formed and its endpoints answer." },
+  verified: { name: "Verified", help: "An agent completed a purchase through the protocol." },
+};
+const PROTOCOL_INTRO = "Agent checkout protocol (UCP / ACP): a direct machine path to buy, without clicking through pages.";
+
+export function ProtocolLabel({ level }: { level: string | null | undefined }) {
+  if (!level) return <span className="muted">–</span>;
+  const info = PROTOCOL_INFO[level];
+  return <span title={`${PROTOCOL_INTRO}\n${info?.help ?? ""}`} style={{ cursor: "help", borderBottom: "1px dotted currentColor" }}>{info?.name ?? level}</span>;
+}
 const OUTCOME_NAMES: Record<string, string> = {
   completed_purchase: "Completed a purchase", reached_checkout: "Reached checkout", reached_checkout_login: "Reached checkout (sign-in first)",
   reached_cart: "Reached the cart", blocked_at_checkout: "Blocked at checkout", blocked_at_add_to_cart: "Blocked at add to cart",
@@ -111,7 +124,7 @@ export function ScoreSummary({ score }: { score: Score }) {
       <div className="stat-grid">
         <div className="stat-card"><div className="label">Agent readiness</div><div className="value"><ScoreNumber value={score.overall} /><span className="muted small"> / 100</span></div></div>
         <div className="stat-card"><div className="label" title="How far a browser-based AI agent got in your shop">How far agents get</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.web_level == null ? "–" : LEVEL_NAMES[score.web_level]}</div></div>
-        <div className="stat-card"><div className="label" title="A direct machine path to buy, without clicking through pages">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}>{PROTOCOL_NAMES[score.protocol_level] ?? score.protocol_level}</div></div>
+        <div className="stat-card"><div className="label" title="A direct machine path to buy, without clicking through pages">Agent checkout protocol (UCP / ACP)</div><div className="value" style={{ fontSize: "1.1rem" }}><ProtocolLabel level={score.protocol_level} /></div></div>
         <div className="stat-card"><div className="label">Confidence</div><div className="value" style={{ fontSize: "1.1rem" }}>{score.confidence} <span className="muted small">· {Math.round(score.coverage * 100)}% coverage</span></div></div>
       </div>
       {score.caps.length > 0 && (
