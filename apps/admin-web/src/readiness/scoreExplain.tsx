@@ -122,26 +122,21 @@ export function GroupExplainer({ g, score, rubric, findings, fixes }: { g: Group
   );
 }
 
-/** A headline score card; hovering or clicking it opens the explanation. */
+/** A headline score card; the explanation opens from the (i) (hover) or its link (click). */
 export function HeadlineCard({ g, score, rubric, findings, fixes }: { g: GroupScore; score: Score; rubric?: Rubric; findings: Finding[]; fixes: FixItem[] }) {
   return (
-    <div className="stat-card" style={{ padding: 0 }}>
-      <InfoTip hover block icon={false} width={420}
-        label={
-          <span style={{ display: "block", padding: "1rem" }}>
-            <span className="label" style={{ display: "block" }}>{g.label}</span>
-            <span className="value" style={{ display: "block" }}>
-              <span style={{ fontSize: "1.6rem", fontWeight: 700, color: scoreColor(g.score) }}>{g.score ?? "–"}</span><span className="muted small"> / 100</span>
-            </span>
-            <span className="small" style={{ display: "block", marginTop: ".25rem" }}>{verdict(g)}</span>
-            <span className="small muted" style={{ display: "block", marginTop: ".15rem" }}>{g.question}</span>
-            <span className="small" style={{ display: "inline-flex", alignItems: "center", gap: ".3rem", marginTop: ".45rem", color: "var(--accent)" }}>
-              What does {g.score ?? "this"} mean? <span className="infotip-icon" aria-hidden="true">i</span>
-            </span>
-          </span>
-        }>
-        <GroupExplainer g={g} score={score} rubric={rubric} findings={findings} fixes={fixes} />
-      </InfoTip>
+    <div className="stat-card">
+      <div className="label">{g.label}</div>
+      <div className="value">
+        <span style={{ fontSize: "1.6rem", fontWeight: 700, color: scoreColor(g.score) }}>{g.score ?? "–"}</span><span className="muted small"> / 100</span>
+      </div>
+      <div className="small" style={{ marginTop: ".25rem" }}>{verdict(g)}</div>
+      <div className="small muted" style={{ marginTop: ".15rem" }}>{g.question}</div>
+      <div className="small" style={{ marginTop: ".45rem", color: "var(--accent)" }}>
+        <InfoTip hover width={420} label={<>What does {g.score ?? "this"} mean?</>}>
+          <GroupExplainer g={g} score={score} rubric={rubric} findings={findings} fixes={fixes} />
+        </InfoTip>
+      </div>
     </div>
   );
 }

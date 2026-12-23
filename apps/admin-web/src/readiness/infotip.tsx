@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
- * A label with an explanation. Opens on click or tap (and Enter/Space), and on hover when `hover` is set;
- * a click pins it open. Closes on Escape, a click elsewhere, scroll, or leaving it (unless pinned).
+ * A label with an explanation. Opens on click or tap (and Enter/Space); with `hover`, also when the pointer
+ * rests on the small (i) icon itself (not the whole label). A click pins it open. Closes on Escape, a click elsewhere, scroll, or leaving it (unless pinned).
  * Unlike a title tooltip it works on touch and keyboard, and it never triggers a row link.
  * Fixed to the viewport, so panels that scroll sideways (tables) don't clip it.
  */
@@ -49,13 +49,13 @@ export function InfoTip({ label, children, width = 300, hover = false, block = f
   // Above the trigger: anchor the bottom edge with a transform so the height doesn't matter.
   const above = pos && btn.current ? pos.top < btn.current.getBoundingClientRect().top : false;
   return (
-    <span className={`infotip${block ? " block" : ""}`} ref={ref} onMouseEnter={enter} onMouseLeave={leave}>
+    <span className={`infotip${block ? " block" : ""}`} ref={ref}>
       <button type="button" ref={btn} className="infotip-trigger" aria-expanded={open} aria-controls={id}
         onClick={(e) => { e.stopPropagation(); if (open && pinned) close(); else { if (!open) place(); setPinned(true); } }}>
-        {label}{icon && <span className="infotip-icon" aria-hidden="true">i</span>}
+        {label}{icon && <span className="infotip-icon" aria-hidden="true" onMouseEnter={enter} onMouseLeave={leave}>i</span>}
       </button>
       {pos && (
-        <span id={id} role="note" className="infotip-pop"
+        <span id={id} role="note" className="infotip-pop" onMouseEnter={enter} onMouseLeave={leave}
           style={{ width: w(), top: pos.top, left: pos.left, transform: above ? "translateY(-100%)" : undefined, maxHeight: "70vh", overflowY: "auto" }}>
           {children}
         </span>
