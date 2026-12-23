@@ -6,7 +6,7 @@ import { GroupExplainer } from "./scoreExplain.js";
 import type { GroupScore } from "./api.js";
 
 /**
- * "Fix with AI": pick gaps (top five by impact pre-selected), see the prompt size, copy it into an AI coding
+ * "Fix with AI": pick gaps (top five by impact pre-selected), see how much there is to paste, copy it into an AI coding
  * assistant. Fixes outside the code (bot protection, shop settings, programs) go into a separate checklist.
  * The prompt is built on the server, within the viewer's plan; this view only mirrors the plan.
  */
@@ -26,6 +26,14 @@ const KIND: Record<FixKind, { label: string; cls: string; title: string }> = {
   program: { label: "Program", cls: "medium", title: "Sign-up with an AI shopping program (feeds, UCP). In the checklist." },
   info: { label: "Optional", cls: "", title: "No measured effect on AI agents yet; 0 points" },
 };
+
+/** How much text the merchant will paste, in words a merchant reads: ~0.75 words per token, ~500 words a page. */
+export function pasteSize(tokens: number): string {
+  const pages = (tokens * 0.75) / 500;
+  if (pages < 0.4) return "less than half a page to paste";
+  if (pages < 1.2) return "about 1 page to paste";
+  return `about ${Math.round(pages)} pages to paste`;
+}
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
@@ -166,7 +174,7 @@ export function FixWithAI({ fixes, findings, score, rubric, evidence, url, build
 
       <div style={{ position: "sticky", bottom: 0, background: "var(--bg-elevated)", borderTop: "1px solid var(--border)", marginTop: "1rem", paddingTop: ".75rem", display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}>
         <span className="small muted" style={{ marginRight: "auto" }}>
-          {selected.size}/{fixes.length} gaps{out ? <> · ~{out.tokens.toLocaleString()} tokens{outside ? ` · ${outside} in the checklist` : ""}</> : null}
+          {selected.size} of {fixes.length} {fixes.length === 1 ? "fix" : "fixes"} selected{out && selected.size > 0 ? <> · {pasteSize(out.tokens)}{outside ? ` · ${outside} in the checklist` : ""}</> : null}
           {atLimit && <> · your plan allows {max} per prompt</>}
         </span>
         <button type="button" className="ghost" disabled={!out} onClick={() => setTab(tab ? null : out?.prompt ? "prompt" : "checklist")}>{tab ? "Hide preview" : "Preview"}</button>
@@ -183,6 +191,9 @@ export function FixWithAI({ fixes, findings, score, rubric, evidence, url, build
           </div>
           <textarea readOnly value={(tab === "prompt" ? out.prompt : out.checklist) || "Nothing selected for this part."}
             style={{ width: "100%", minHeight: 320, fontFamily: "ui-monospace, monospace", fontSize: ".8rem", background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: ".6rem" }} />
+          <p className="small muted" style={{ margin: ".35rem 0 0" }}>
+            About {out.tokens.toLocaleString()} tokens for prompt and checklist together (estimated from length). Any AI coding assistant takes this easily.
+          </p>
         </div>
       )}
     </div>
