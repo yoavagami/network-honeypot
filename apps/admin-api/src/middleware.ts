@@ -3,7 +3,7 @@ import { loadSession } from "./auth.js";
 import { SESSION_COOKIE, CSRF_COOKIE } from "./routes/auth.js";
 
 const PUBLIC_PATHS = new Set(["/api/auth/login", "/api/system/health"]);
-const SUPERADMIN_PATH_PREFIXES = ["/api/access-log"];
+const SUPERADMIN_PATH_PREFIXES = ["/api/access-log", "/api/admin-users"];
 /** Polled by the dashboard in the background (the nav badge): authenticated, but not activity. */
 export const BACKGROUND_PATHS = new Set(["/api/merchant-site/alerts/count"]);
 
